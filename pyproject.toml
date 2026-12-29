@@ -21,7 +21,7 @@ dev = [
 cgt = "cgt:main"
 
 [tool.setuptools]
-py-modules = ["cgt", "income"]
+py-modules = ["cgt", "income", "divvy_actions"]
 packages = ["divvy_ui"]
 
 [tool.setuptools.package-data]

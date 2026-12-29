@@ -244,6 +244,10 @@ def validate_trade(trade):
     day = trade.get('date')
     typ = trade.get('type')
     label = f'{code} on {day}'
+    import divvy_actions
+    if typ in divvy_actions.EVENTS:
+        divvy_actions.validate(trade)
+        return
     if typ not in VALID_TRADE_TYPES:
         raise TradeError(
             f'unknown trade type {typ!r} for {label}; '
@@ -331,6 +335,13 @@ def load_trades(path):
                          'brokerage': D(r['brokerage'] or 0),
                          'brokerage_currency': r['brokerage_currency'],
                          'fx': D(r['fx_rate']) if r['fx_rate'] else None}
+                from divvy_actions import FIELDS
+                trade.update({k: r[k] for k in FIELDS if r.get(k)})
+                if trade.get('effective_date'):
+                    try:
+                        trade['effective_date'] = date.fromisoformat(r['effective_date'])
+                    except ValueError as exc:
+                        raise TradeError('invalid effective_date') from exc
                 parcel_id = _optional_parcel_id(r.get('parcel_id'))
                 if parcel_id is not None:
                     trade['parcel_id'] = parcel_id
@@ -495,10 +506,13 @@ def run(trades, method=DEFAULT_METHOD, parcel_picks=None, discount=DEFAULT_DISCO
     parcels = defaultdict(list)   # (market,code) -> [[date, qty, cost_aud, parcel_id], ...]
     disposals, warnings = [], []
     next_parcel_id = 1
-    for t in trades:
+    import divvy_actions
+    for t in divvy_actions.replay(trades):
         validate_trade(t)
         key = (t['market'], t['code'])
-        if t['type'] == 'Buy':
+        if t['type'] in divvy_actions.EVENTS:
+            next_parcel_id = divvy_actions.apply(t, parcels, disposals, next_parcel_id)
+        elif t['type'] == 'Buy':
             cost = aud_amount(t['qty'], t['price'], t['currency'], t['brokerage'],
                               t['brokerage_currency'], t['fx'], True)
             parcels[key].append([t['date'], abs(D(t['qty'])), cost, next_parcel_id])
@@ -1050,4 +1064,5 @@ def main():
         print(f"\nParcel detail written to {a.parcels}")
 
 if __name__ == '__main__':
+    from cgt import main
     main()

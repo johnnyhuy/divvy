@@ -164,3 +164,48 @@ Neither reduces income. Supply eligible amounts from your records. The report
 does not assess [franking eligibility](https://www.ato.gov.au/TH_myTaxDividends),
 apply the [FITO limit](https://www.ato.gov.au/individuals-and-families/income-deductions-offsets-and-records/tax-offsets/tax-offsets-a-m/claiming-a-foreign-income-tax-offset),
 calculate deductions or determine whole-return taxable income.
+
+### Fund events and corporate actions
+
+Use the standard trades CSV with the Python CLI or pass rows to `cgt.run`.
+Use AUD, zero brokerage and zero for unused quantities and prices. Append
+the named columns as needed. Use the event date for tax attribution, including
+a date in the statement FY for distributions.
+
+- `E4` and `ReturnOfCapital` take a positive total reduction in price.
+  `AMIT` takes a signed total adjustment (negative reduces cost). Each
+  parcel stops at zero and records any excess as E4, G1 or E10 respectively.
+  Ordinary `Adjustment` still rejects negative cost. For late statements set
+  date to receipt and effective_date to the earlier ISO entitlement date
+  (a date object in Python). Rerun the full history including affected loss
+  years. Replay places same-day sales last. Supply amounts allocated to units
+  held on that date.
+- `Distribution` takes discounted (after a 50% fund discount, doubled for
+  gross gains) and non_discounted amounts. Enter zero for absent components.
+  These feed 18H and 18A through the usual loss and discount calculation.
+- `DRP` takes issued qty, unit price, assessable amount and closing residual
+  cash. Supply both amounts from the statement, including zero-unit periods.
+  Only issued units create parcels. `divvy_actions.drp_register(rows)` returns
+  the issues and balances.
+- `Split` retains its additional-unit quantity. `Consolidation` takes a
+  new-to-old ratio in qty (0.5 halves units). `Rename` takes new_code.
+  `Scrip` and `Demerger` take new_code and a new-to-old ratio in qty.
+  Demergers allocate cost_percent (0 to 100) to the child. These model
+  same-market full rollover with original dates and exact fractional units.
+  Cash components and eligibility decisions are outside this model.
+- `WriteOff` closes all parcels for nil proceeds. Enter only a confirmed
+  write-off, never infer one from delisting alone.
+
+Compare recorded events with independent annual statement totals in Python.
+Variance is actual minus expected in AUD. Any non-zero cent difference flags
+the report. Codes are matched as recorded on each event.
+
+```python
+from divvy_actions import reconcile
+
+report = reconcile(rows, "ASX", "SYN", 2026, {
+    "discounted": "10.25", "non_discounted": "5.00",
+    "amit": "-3.00", "assessable": "11.00",
+})
+print(report["variance"], report["flagged"])
+```
