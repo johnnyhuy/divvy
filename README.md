@@ -55,6 +55,29 @@ Open http://127.0.0.1:8765/
 
 The UI reuses the calculator engine. It does not reimplement FIFO, discount or loss-offset maths.
 
+## IBKR Activity Flex Query
+
+Use an AUD-base account and export stock executions and cash transactions
+as XML or CSV with column headers per section. Confirm the base yourself
+when the export omits it. Include trade date (YYYYMMDD or ISO), symbol,
+listing exchange, buy/sell, quantity, trade price, currency, IB commission
+(including zero), commission currency and FXRateToBase (AUD per foreign
+unit). Fees must be in AUD or the trade currency. USD rates are inverted
+for Divvy. Other foreign stock prices and fees are converted to AUD.
+
+```sh
+python -m divvy_ui.ibkr preview ~/trades.csv ~/flex.xml
+python -m divvy_ui.ibkr commit ~/trades.csv ~/flex.xml
+python -m divvy_ui.ibkr undo ~/trades.csv
+```
+
+Cash entries (date/time, type, amount, currency and foreign FX) go to
+`trades.cash.csv` for reconciliation only. Keep both CSVs and the latest
+`.csv.ibkr-undo` receipt private. Include trade and cash transaction IDs
+for repeat imports. Without IDs or when appending to a standard trade
+ledger without an ibkr_id column, identical fills can collapse into one.
+Undo checks for edits before restoring the last changed files.
+
 ## Stake Investment Activity XLSX
 
 Run locally with a private CSV path. Preview reads both files without writing.
