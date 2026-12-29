@@ -7,12 +7,15 @@
 - Run `ruff check .`, `python tests/test_cgt.py`, `python -m pytest` and
   `node --check divvy_ui/static/app.js`. Run the Playwright smoke test for
   changes to divvy_ui/ (see CONTRIBUTING.md).
-- Keep temporary reports and captures out of Git. Publish verification reports
-  and synthetic UI screenshots or videos with
+- Always capture screenshots or videos of completed work (synthetic data only:
+  UI captures for UI changes; clean rendered verification/CLI/workflow captures
+  for backend/CI changes) and keep temporary reports and captures out of Git.
+  Publish PR evidence with
   `gh pr-artifact publish <pr> report.md --attach '<file>#<alt>'`.
-  See `gh pr-artifact publish --help`. Verify the published evidence and
-  GitHub Actions artifacts from .github/workflows/ci.yml.
+  See `gh pr-artifact publish --help`, `CONTRIBUTING.md`, and verify the
+  published evidence plus GitHub Actions artifacts from `.github/workflows/ci.yml`.
 - Use Conventional Commit PR titles (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`,
-  `feat!:`) so Release Please can automate versioning and releases (see
-  CONTRIBUTING.md).
+  `feat!:`) for Release Please changelogs. Stable CalVer releases are triggered
+  manually via `.github/workflows/release-please.yml`, and nightly prereleases
+  run via `.github/workflows/nightly.yml` (see CONTRIBUTING.md).
 - Require the **Test and lint** check before merging into main. Squash merge only.

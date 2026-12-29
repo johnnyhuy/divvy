@@ -1,30 +1,75 @@
 name: Release Please
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional CalVer override (YYYY.M.PATCH); defaults to next UTC YYYY.M.PATCH"
+        required: false
+        default: ""
   push:
     branches: [main]
-  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   release-please:
     name: Release Please
+    if: "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore(main): release ') }}"
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
+      release_created: ${{ steps.dispatch-release.outputs.release_created || steps.merge-release.outputs.release_created }}
+      tag_name: ${{ steps.dispatch-release.outputs.tag_name || steps.merge-release.outputs.tag_name }}
+      version: ${{ steps.dispatch-release.outputs.version || steps.merge-release.outputs.version }}
     steps:
-      - name: Run Release Please
-        id: release
+      - name: Check out repository
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Compute next CalVer version
+        id: calver
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          mapfile -t tags < <(git tag -l 'v*')
+          args=(next-stable --date "$(date -u +%F)")
+          if [ -n "$INPUT_VERSION" ]; then
+            args+=(--override "$INPUT_VERSION")
+          fi
+          if [ "${#tags[@]}" -gt 0 ]; then
+            args+=(--tags "${tags[@]}")
+          fi
+          version="$(python scripts/calver.py "${args[@]}")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Computed CalVer release version: \`${version}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update CalVer release PR
+        id: dispatch-release
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+          release-type: python
+          release-as: ${{ steps.calver.outputs.version }}
+
+      - name: Create GitHub Release for merged release PR
+        id: merge-release
+        if: ${{ github.event_name == 'push' }}
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          release-type: python
+          skip-github-pull-request: true
 
   build-and-attach:
     name: Build and attach release artefacts
@@ -65,8 +110,10 @@ jobs:
           python tests/test_cgt.py
           python -m pytest
 
-      - name: Build sdist and wheel
-        run: python -m build
+      - name: Build sdist, wheel, and checksums
+        run: |
+          python -m build
+          (cd dist && sha256sum *.tar.gz *.whl > SHA256SUMS.txt)
 
       - name: Upload artefacts
         uses: actions/upload-artifact@v7
@@ -79,4 +126,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-        run: gh release upload "$TAG_NAME" dist/*.tar.gz dist/*.whl --clobber
+        run: gh release upload "$TAG_NAME" dist/*.tar.gz dist/*.whl dist/SHA256SUMS.txt --clobber
