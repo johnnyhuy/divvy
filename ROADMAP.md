@@ -19,6 +19,7 @@ CSV and manual entry stay the source of truth. Real trade history, credentials a
 - Decimal money maths with a documented rounding policy
 - Income register for dividends and distributions (franked/unfranked, franking credits, foreign income + FITO, TFN withholding)
 - Stake AUS and Wall St Investment Activity XLSX importer (preview, commit, undo)
+- CommSec, SelfWealth, Pearler and generic header-mapped CSV importer (preview, commit, undo)
 - Financial-year historical cost reconciliation and local CSV export
 - Shared core API v1 contract and local-first sync design (`docs/shared-core.md`)
 

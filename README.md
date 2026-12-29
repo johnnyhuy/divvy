@@ -82,6 +82,27 @@ fills. Conflicting fees or FX block import. Keep the adjacent
 starting state, removing a newly created CSV. It refuses subsequent edits.
 Use a single writer and keep backups for older batches.
 
+## Broker CSV import
+
+File-first import for CommSec confirmations, SelfWealth movements,
+Pearler historical trades, and generic header-mapped CSVs. Preview
+reads without writing. Commit repeats validation and appends new
+trades. Missing brokerage or FX is refused rather than guessed.
+
+```sh
+python -m divvy_ui.broker_csv preview ~/trades.csv ~/confirmations.csv
+python -m divvy_ui.broker_csv commit ~/trades.csv ~/confirmations.csv
+python -m divvy_ui.broker_csv undo ~/trades.csv
+```
+
+`--format` is `auto` by default (`commsec`, `selfwealth`, `pearler`,
+`generic` or `divvy`). Generic files need `--map` with
+`date`, `code`, `type`, `qty`, `price` and `brokerage`. Slash dates
+are day/month/year. Buy and sell rows are imported; transfers and
+other cash movements are skipped. Non-AUD rows need an FX column or
+`--fx` (foreign currency per AUD). Keep the adjacent `.csv.broker-undo`
+receipt private.
+
 ## CSV input
 
 ```
