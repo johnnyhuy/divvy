@@ -57,25 +57,30 @@ Wait for the required **Test and lint** check. Use only squash merges into `main
 
 ## Releases
 
-Releases are cut from version tags. Do not create a tag until `main` is
-ready.
+Releases are automated with [Release Please](https://github.com/googleapis/release-please)
+via `.github/workflows/release-please.yml`, configured by
+`release-please-config.json` and `.release-please-manifest.json`.
 
-1. Move the `[Unreleased]` notes in `CHANGELOG.md` into a new
-   `## [X.Y.Z] - YYYY-MM-DD` section, and leave a fresh empty
-   `[Unreleased]` heading.
-2. Set the same `X.Y.Z` in `[project] version` in `pyproject.toml`.
-3. Squash merge the release PR into `main` and update your local `main`.
-4. Tag and push:
+Use Conventional Commit PR titles because PRs are squash-merged into `main`
+and Release Please derives version bumps and `CHANGELOG.md` entries from the
+commit history:
 
-   ```bash
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
-   ```
+- `feat:` new user-facing capability
+- `fix:` bug fix
+- `chore:`, `docs:`, `ci:` maintenance, documentation, or workflow changes
+- `feat!:` (or a `BREAKING CHANGE:` footer) breaking change
 
-The `Release` workflow runs on `v*.*.*` tags. It checks that the tag matches
-`pyproject.toml`, builds the sdist and wheel, takes the matching
-`CHANGELOG.md` section as the release notes, appends GitHub's generated
-notes, and publishes a GitHub Release with the artefacts attached.
+While the package is pre-1.0 (`bump-minor-pre-major` and
+`bump-patch-for-minor-pre-major` enabled), `feat:` bumps the patch version and
+breaking changes bump the minor version.
 
-The workflow uses the default `GITHUB_TOKEN`. Only the publish job is
-granted `contents: write`.
+When releasable commits land on `main`, Release Please opens or updates a
+release PR that bumps `[project].version` in `pyproject.toml`, updates
+`.release-please-manifest.json`, and updates `CHANGELOG.md`. Merging that
+release PR creates the `vX.Y.Z` tag and GitHub Release, then automatically
+runs the `build-and-attach` job to verify `pyproject.toml`, run Ruff and the
+test suite, build the sdist and wheel, and attach them to the GitHub Release.
+
+The workflow uses the default `GITHUB_TOKEN` with `permissions: {}` at the top
+level. `release-please` requests only `contents: write` and
+`pull-requests: write`, and `build-and-attach` requests only `contents: write`.

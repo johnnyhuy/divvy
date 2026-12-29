@@ -12,4 +12,7 @@
   `gh pr-artifact publish <pr> report.md --attach '<file>#<alt>'`.
   See `gh pr-artifact publish --help`. Verify the published evidence and
   GitHub Actions artifacts from .github/workflows/ci.yml.
+- Use Conventional Commit PR titles (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`,
+  `feat!:`) so Release Please can automate versioning and releases (see
+  CONTRIBUTING.md).
 - Require the **Test and lint** check before merging into main. Squash merge only.
