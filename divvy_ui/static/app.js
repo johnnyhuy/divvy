@@ -277,7 +277,9 @@ async function postReport(csvText) {
 
 async function calculateCurrent() {
   if (!state.csvText) {
-    showStatus("warn", "Choose a CSV or load the synthetic demo first.");
+    showStatus("warn", state.sourceKind === "demo"
+      ? "Reconnect and reload the demo to recalculate."
+      : "Choose a CSV or load the synthetic demo first.");
     return;
   }
   try {
@@ -316,9 +318,42 @@ els.file.addEventListener("change", async () => {
   await calculateCurrent();
 });
 
+if ("serviceWorker" in navigator) {
+  const status = document.getElementById("demo-status");
+  navigator.serviceWorker.register("/sw.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => { status.textContent = "· Offline demo ready"; })
+    .catch(() => { status.textContent = "· Offline demo unavailable"; });
+}
+
+async function loadSnapshot() {
+  const response = await fetch("/api/demo");
+  if (!response.ok) throw new Error("Synthetic demo unavailable");
+  const report = await response.json();
+  const core = report.core;
+  if (core?.version !== 1 || core.fy !== 2026 || report.fy !== core.fy ||
+      ["label_18a", "label_18h", "label_18v"].some(key =>
+        typeof core.eofy?.[key] !== "string" || core.eofy[key] !== report.eofy[key])) {
+    throw new Error("Incompatible demo snapshot. Reconnect and reload.");
+  }
+  state.csvText = "";
+  state.sourceKind = "demo";
+  els.file.value = "";
+  els.fy.value = report.fy;
+  els.priorLosses.value = "0";
+  els.discount.value = "0.5";
+  els.source.textContent = report.source.label;
+  render(report);
+  showStatus("ok", "Offline synthetic demo · FY2026 snapshot. Restart the local server and reload to import or recalculate.");
+}
+
 els.loadDemo.addEventListener("click", async () => {
   try {
-    const response = await fetch("/api/demo.csv");
+    const response = navigator.onLine && await fetch("/api/demo.csv").catch(() => null);
+    if (!response) {
+      await loadSnapshot();
+      return;
+    }
     if (!response.ok) throw new Error("Could not read the synthetic demo CSV");
     state.csvText = await response.text();
     state.sourceKind = "demo";

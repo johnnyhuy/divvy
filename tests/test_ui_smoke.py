@@ -36,18 +36,33 @@ def test_synthetic_demo():
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
                 page.goto(f"http://127.0.0.1:{server.server_port}/")
-                page.get_by_role("button", name="Load synthetic demo").click()
-                for view, selector, content in [
-                    ("holdings", "#holdings-rows", "SYNA"),
-                    ("cgt", "#cgt-disposal-rows", "SYNC"),
-                    ("eofy", "#label-18h", "$258.31"),
-                ]:
-                    page.locator(f'[data-view="{view}"]').click()
-                    target = page.locator(selector)
-                    expect(target).to_be_visible()
-                    expect(target).to_contain_text(content)
-                    if output:
-                        page.screenshot(path=Path(output) / f"{view}.png", full_page=True)
+                expect(page.locator("#demo-status")).to_contain_text("Offline demo ready")
+                page.wait_for_function("navigator.serviceWorker.controller !== null")
+                paths = page.evaluate("""async () => {
+                    const cache = await caches.open((await caches.keys())[0]);
+                    return (await cache.keys()).map(r => new URL(r.url).pathname);
+                }""")
+                assert [path for path in paths if path.startswith("/api/")] == ["/api/demo"]
+                for prefix in ("", "offline-"):
+                    if prefix:
+                        page.context.set_offline(True)
+                        assert page.reload().from_service_worker
+                    page.get_by_role("button", name="Load synthetic demo").click()
+                    for view, selector, content in [
+                        ("holdings", "#holdings-rows", "SYNA"),
+                        ("cgt", "#cgt-disposal-rows", "SYNC"),
+                        ("historical", "#historical-rows", "SYNA"),
+                        ("eofy", "#label-18h", "$258.31"),
+                    ]:
+                        page.locator(f'[data-view="{view}"]').click()
+                        target = page.locator(selector)
+                        expect(target).to_be_visible()
+                        expect(target).to_contain_text(content)
+                        if output:
+                            page.screenshot(path=Path(output) / f"{prefix}{view}.png", full_page=True)
+                    expect(page.locator("#label-18a")).to_have_text("$131.31")
+                    expect(page.locator("#label-18v")).to_have_text("$0.00")
+                expect(page.locator("#status")).to_contain_text("Offline synthetic demo")
                 assert not errors, errors
             finally:
                 server.shutdown()
