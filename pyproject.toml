@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "divvyau"
+version = "0.1.0"
+description = "Local Australian investment tax tracking (divvy)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "ruff==0.17.8",
+    "pytest>=8,<10",
+    "build>=1.2,<2",
+]
+
+[project.scripts]
+cgt = "cgt:main"
+
+[tool.setuptools]
+py-modules = ["cgt", "income"]
+packages = ["divvy_ui"]
+
+[tool.setuptools.package-data]
+divvy_ui = ["static/*"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+src = ["."]
+extend-exclude = ["dist", "build"]
+
+[tool.ruff.lint]
+# Ruff 0.17 default rule set. ruff is pinned above so CI stays stable
+# if a later Ruff release changes those defaults.
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may use assert; that is the existing fixture style.
+"tests/**" = ["S101"]
+# cgt.py is run as `python3 cgt.py`; snapshot pushes cannot set the exec bit.
+"cgt.py" = ["EXE001"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "scripts"]

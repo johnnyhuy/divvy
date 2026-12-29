@@ -1,0 +1,166 @@
+# divvy
+
+divvy is a local Australian tax tracker for investment holdings. It records trades, matches parcels, and produces capital-gains figures and EOFY labels such as 18A, 18H and 18V.
+
+The purpose is general tax tracking, similar to Sharesight. Reporting concepts are reimplemented clean-room from public descriptions and ATO rules. This project does not copy Sharesight code, text, branding or proprietary data.
+
+**Not tax advice.** Reconcile figures against broker statements, AMMA statements and current ATO guidance. Use a registered tax agent for lodgement decisions.
+
+The repository holds calculator code and synthetic fixtures only. Keep real trade history, broker exports and loss-carry-forward files in private storage outside git.
+
+## Run
+
+Python 3.10 or newer. From the repository root:
+
+```
+python3 cgt.py trades.csv --fy 2027
+python3 cgt.py trades.csv --holdings
+python3 cgt.py trades.csv --fy 2027 --compare
+python3 cgt.py trades.csv --fy 2027 --method lifo
+```
+
+EOFY labels:
+
+- **18H** total current-year capital gains
+- **18A** net capital gain
+- **18V** net capital losses carried forward
+
+Parcel matching defaults to FIFO. Other methods are `lifo`, `min_cgt`, `max_discount` and `specific`. `--compare` prints 18H, 18A and 18V for each automatic method so a method can be chosen before it is locked for the financial year. Specific-parcel sales name a parcel with an optional CSV `parcel_id` column, or with `--parcel-picks` (`code,market,sale_date,parcel_id,qty`). `--holdings` lists open parcel IDs.
+
+To chain 18V across years:
+
+```
+python3 cgt.py trades.csv --from-fy 2024 --to-fy 2026 \
+    --loss-state local-data/loss-carryforward.json
+```
+
+`--loss-state` writes a private JSON file. Keep it with your trades file. Do not commit it.
+
+Losses offset short-term gains first, then long-term gains. The default CGT discount is 50% for parcels held more than 12 months (individual or trust beneficiary). Use `--discount 0.3333` for super or `--discount 0` for a company.
+
+### Local UI
+
+The UI binds to `127.0.0.1` only. The browser reads a CSV and posts it to the local server. Files are not uploaded to an external service and are not written into the repo.
+
+```
+python3 -m divvy_ui
+```
+
+Open http://127.0.0.1:8765/
+
+- **Load synthetic demo** uses labelled fictional `SYNA` / `SYNB` / `SYNC` / `SYND` rows.
+- **Choose CSV** loads a local trades file. Invalid rows are listed with line number, field and reason.
+- Switch **Holdings**, **CGT summary**, **Historical cost**, and **EOFY 18A / 18H / 18V**.
+- Historical cost shows opening (prior 30 June) and closing (selected 30 June) quantities and AUD cost bases, net additions/adjustments, and disposed cost. Download the local CSV for reconciliation. Future trades are excluded and fully sold holdings remain visible. No live prices or inferred missing trade history; resolve engine warnings before export. Keep the CSV outside git.
+
+The UI reuses the calculator engine. It does not reimplement FIFO, discount or loss-offset maths.
+
+## Stake Investment Activity XLSX
+
+Run locally with a private CSV path. Preview reads both files without writing.
+Commit repeats validation and appends new trades. Open the CSV in the UI or
+use it with the calculator.
+
+```sh
+python -m divvy_ui.stake preview ~/trades.csv ~/activity.xlsx
+python -m divvy_ui.stake commit ~/trades.csv ~/activity.xlsx
+python -m divvy_ui.stake undo ~/trades.csv
+```
+
+Use one trade table per sheet with date, symbol, side (Buy/Sell), quantity,
+unit price and brokerage or total fees. Check skipped sheets and activities
+in the preview. AUS defaults to ASX/AUD and Wall St to US/USD. Fee currency
+defaults to trade currency unless specified in a column or header. Supply
+explicit fees (including zero) and a positive FX rate in USD per AUD for
+USD trades or non-zero USD fees. Missing required values block the batch.
+Use ISO dates, day/month/year or Excel 1900-system dates.
+
+Review duplicates before committing. Matching market, symbol, day, side,
+quantity, price and currency count as one trade, even for identical separate
+fills. Conflicting fees or FX block import. Keep the adjacent
+`.csv.stake-undo` receipt private. Undo restores the last non-empty commit's
+starting state, removing a newly created CSV. It refuses subsequent edits.
+Use a single writer and keep backups for older batches.
+
+## CSV input
+
+```
+code,market,name,date,type,qty,price,currency,brokerage,brokerage_currency,fx_rate
+SYNA,ASX,SYNTHETIC Demo Aussie Fund,2025-10-01,Sell,-40,14.00,AUD,10,AUD,1
+SYNC,NASDAQ,SYNTHETIC Demo Chip Co,2026-03-15,Sell,-4,70.00,USD,5,USD,0.65
+SYND,CRYPTO,SYNTHETIC Demo Coin,2025-11-01,Buy,0.5,1,SYND,2,AUD,80000
+```
+
+- `type`: `Buy`, `Sell`, `Split` or `Adjustment`
+- Sell quantities may be negative or unsigned
+- `fx_rate` is foreign currency per AUD (`1` for AUD). For crypto, `price` is `1`, `currency` is the coin code, and `fx_rate` is the AUD price per coin
+- Brokerage is added to buy cost base and deducted from sell proceeds
+- `Split`: `qty` is additional units issued
+- `Adjustment`: `qty` is `0`; `price` is the total AUD cost-base change, applied pro-rata to parcels held that date
+- Optional `parcel_id` on a Sell row selects that parcel when `--method specific` is used
+
+A labelled synthetic sample is in [`samples/demo-trades.synthetic.csv`](samples/demo-trades.synthetic.csv). See [`samples/README.md`](samples/README.md).
+
+`.gitignore` ignores `trades.csv`, other CSVs, spreadsheets and local import folders. The only tracked CSV is the synthetic demo sample.
+
+## Tests
+
+```
+python3 -m pip install -e ".[dev]"
+ruff check .
+python tests/test_cgt.py
+python -m pytest
+```
+
+The FY2026 fixture uses synthetic aggregate disposals. Keep those totals exact.
+
+The installable package name is `divvyau`.
+
+## Roadmap and contributing
+
+Broker file importers, optional provider connectors, and other planned work live in [ROADMAP.md](ROADMAP.md) and [GitHub issues](https://github.com/johnnyhuy/divvy/issues).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, lint, tests and releases.
+
+## Investment income register
+
+Run `python -m income ~/private/income.csv --fy 2026` for 1 July 2025
+through 30 June 2026. Keep personal files outside the checkout. This CSV
+report is separate from the older `cgt --income` workbook importer, which
+filters all sections by payment date.
+
+Use this exact UTF-8 header and ISO dates. These synthetic rows illustrate
+two July payments with different tax years.
+
+```csv
+code,kind,ex_date,pay_date,statement_fy,franked,unfranked,franking_credit,foreign_income,other_income,fito,tfn_withheld
+SYN1,dividend,2026-06-25,2026-07-01,,70,10,30,,,,2
+SYN2,distribution,2026-06-30,2026-07-10,2026,7,1,3,50,4,5,1
+```
+
+For Australian resident individuals, optional ex-date records the trading
+event only. It does not select the tax year.
+
+- For a dividend, enter the date paid or credited (including reinvestment)
+  in `pay_date` and leave `statement_fy` blank. SYN1 belongs to FY2026/27
+  despite going ex in June. See the [ATO dividend timing FAQ](https://www.ato.gov.au/forms-and-instructions/refund-of-franking-credits-for-individuals-2022-application-and-instructions/frequently-asked-questions).
+- For a trust distribution, enter the ending year from the annual tax
+  statement in `statement_fy`. Payment date is optional. A June entitlement
+  can be paid in July and still belong to the earlier year, as for SYN2.
+  For an AMIT use the amounts attributed on the AMMA statement, even
+  without cash. See [ATO trust instructions](https://www.ato.gov.au/api/public/content/0-3c0244a7-f1cc-42d3-b7cf-8c80cab1973b#page=6)
+  and [ATO attribution guidance](https://www.ato.gov.au/businesses-and-organisations/trusts/in-detail/managed-investment-trusts/managed-investment-trusts-overview/attribution-managed-investment-trusts/attribution-method-for-managed-investment-trusts/attributing-amounts-to-members).
+  Count each component once. Avoid entering both annual and interim amounts.
+
+Enter your share in non-negative AUD, blank for zero. Each component rounds
+to cents half up per row. The register's `taxable_income` subtotal adds
+franked amounts excluding credits, unfranked amounts before TFN withholding,
+eligible franking credits, gross assessable foreign income before foreign tax
+and other assessable ordinary trust income. Exclude capital gains and
+non-assessable amounts. SYN2 contributes $65.00 for FY2025/26.
+
+TFN withholding and foreign income tax offsets (FITO) appear separately.
+Neither reduces income. Supply eligible amounts from your records. The report
+does not assess [franking eligibility](https://www.ato.gov.au/TH_myTaxDividends),
+apply the [FITO limit](https://www.ato.gov.au/individuals-and-families/income-deductions-offsets-and-records/tax-offsets/tax-offsets-a-m/claiming-a-foreign-income-tax-offset),
+calculate deductions or determine whole-return taxable income.

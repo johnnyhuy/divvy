@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - if: matrix.python == '3.12'
+        run: |
+          python -m pip install pytest-cov
+          ruff check .
+      - run: python tests/test_cgt.py
+      - run: node --check divvy_ui/static/app.js
+      - name: Run pytest
+        env:
+          PYTEST_ADDOPTS: ${{ matrix.python == '3.12' && '--cov=cgt --cov=divvy_ui --cov-report=xml --cov-report=html --cov-report=term' || '' }}
+        run: python -m pytest --junitxml=junit.xml
+      - name: Summarise results
+        if: always()
+        run: |
+          echo "### Python ${{ matrix.python }} - ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+          if test -f junit.xml; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import pathlib
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("junit.xml").find("testsuite")
+          print(", ".join(f"{suite.get(k)} {k}" for k in ("tests", "failures", "errors", "skipped")))
+          if pathlib.Path("coverage.xml").exists():
+              rate = ET.parse("coverage.xml").getroot().get("line-rate")
+              print(f"Line coverage {float(rate):.1%}")
+          PY
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: junit-${{ matrix.python }}
+          path: junit.xml
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.python == '3.12'
+        with:
+          name: coverage
+          path: |
+            coverage.xml
+            htmlcov/
+
+  ui-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]" playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR=ui-smoke-artifacts python -m pytest tests/test_ui_smoke.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ui-smoke
+          path: ui-smoke-artifacts/*.png
+          if-no-files-found: error
+
+  gate:
+    name: Test and lint
+    needs: [python, ui-smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          test "${{ needs.python.result }}" = success
+          test "${{ needs.ui-smoke.result }}" = success

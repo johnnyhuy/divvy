@@ -1,0 +1,25 @@
+# Financial data — never commit
+trades.csv
+*.csv
+*.xlsx
+*.xls
+parcels*.csv
+local-data/
+loss-carryforward.json
+*-loss-state.json
+uploads/
+.local/
+*.local.csv
+
+# The only CSV allowed in git is the labelled synthetic demo sample
+!samples/demo-trades.synthetic.csv
+
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+*.stake-undo
