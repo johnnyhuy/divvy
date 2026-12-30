@@ -463,6 +463,11 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"ok": False, "error": f"Local server error: {exc}", "errors": []})
 
 
+class LocalUiServer(ThreadingHTTPServer):
+    # Chromium opens parallel connections for the module graph and PWA install.
+    request_queue_size = 64
+
+
 def make_server(
     host=DEFAULT_HOST,
     port=DEFAULT_PORT,
@@ -475,7 +480,7 @@ def make_server(
     if not allow_non_local and host not in LOCAL_HOSTS:
         raise ValueError("The UI server binds to localhost only")
     portfolios = _private_database(Path(portfolio_db)) if portfolio_db else None
-    httpd = ThreadingHTTPServer((host, port), LocalUiHandler)
+    httpd = LocalUiServer((host, port), LocalUiHandler)
     httpd.price_service = price_service or PriceService()
     httpd.bind_host = host
     httpd.data_dir = Path(data_dir) if data_dir else None
