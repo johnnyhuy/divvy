@@ -76,6 +76,8 @@ def test_synthetic_demo():
 
                 # The user's own details survive choosing a trades file.
                 page.get_by_role("button", name="Load synthetic demo").click()
+                # Wait for the demo to finish, or it can overwrite the upload.
+                expect(page.locator("#value-table")).to_contain_text("$900.00")
                 for selector, text in [
                     ("#details-file", "market,code,price_aud\nASX,SYNA,20\n"),
                     ("#csv-file", demo_csv_text()),
