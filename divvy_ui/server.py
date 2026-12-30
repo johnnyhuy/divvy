@@ -17,14 +17,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from cgt import AmountError, TradeError
+from cgt import AmountError, TradeError, money
 from divvy_ui import ai, portfolio_routes, workflows
 from divvy_ui.csv_import import (
     MAX_CSV_BYTES,
     CsvImportError,
     load_trades_from_csv_text,
 )
+from divvy_ui.portfolio import load_holding_details
 from divvy_ui.portfolios import PortfolioStore
+from divvy_ui.prices import PriceError, PriceService
 from divvy_ui.report import build_report
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +37,7 @@ DEFAULT_PORT = 8765
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 TRUTHY_VALUES = {"1", "true", "yes", "on"}
 ALLOWED_STATIC = {
+    **{f"/{name}": name for name in ("manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png")},
     "/": "index.html",
     "/index.html": "index.html",
     "/static/app.js": "app.js",
@@ -43,6 +46,7 @@ ALLOWED_STATIC = {
     **{
         f"/static/js/{name}.js": f"js/{name}.js"
         for name in (
+            "analysis",
             "ai",
             "dom",
             "cash",
@@ -66,6 +70,8 @@ ALLOWED_STATIC = {
     },
 }
 CONTENT_TYPES = {
+    ".webmanifest": "application/manifest+json",
+    ".png": "image/png",
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -103,9 +109,46 @@ def _parse_decimal_field(raw, name, default):
         raise UiRequestError(400, f"{name} must be a number") from exc
 
 
-def report_from_csv_text(csv_text, fy=2026, prior_losses=Decimal(0), discount=Decimal("0.5")):
+DEMO_DETAILS = (
+    "market,code,sector,country,group,price_aud\n"
+    "ASX,SYNA,Diversified,Australia,Core,15\n"
+    "ASX,SYNB,Financials,Australia,Income,16\n"
+    "NASDAQ,SYNC,Technology,United States,Growth,100\n"
+    "CRYPTO,SYND,Digital assets,,Growth,70000\n"
+)
+MAX_PRICE_HOLDINGS = 500
+
+def _price_holdings(raw):
+    if not isinstance(raw, list) or len(raw) > MAX_PRICE_HOLDINGS:
+        raise UiRequestError(
+            400, f"holdings must be a list of up to {MAX_PRICE_HOLDINGS} entries"
+        )
+    holdings = []
+    for item in raw:
+        if not isinstance(item, dict) or not all(
+            isinstance(item.get(key), str) and item[key].strip()
+            for key in ("code", "market", "qty")
+        ):
+            raise UiRequestError(400, "each holding needs code, market and qty text")
+        qty = _parse_decimal_field(item["qty"], "qty", Decimal(0))
+        if not qty.is_finite() or not 0 <= qty <= Decimal("1e15"):
+            raise UiRequestError(400, "qty is outside the supported range")
+        holdings.append(
+            {"code": item["code"].strip(), "market": item["market"].strip(), "qty": str(qty)}
+        )
+    return holdings
+
+
+def report_from_csv_text(
+    csv_text,
+    fy=2026,
+    prior_losses=Decimal(0),
+    discount=Decimal("0.5"),
+    details_text=None,
+):
     trades = load_trades_from_csv_text(csv_text)
-    return build_report(trades, fy, prior_losses, discount)
+    details = None if details_text is None else load_holding_details(details_text)
+    return build_report(trades, fy, prior_losses, discount, details)
 
 
 def demo_csv_text():
@@ -280,7 +323,7 @@ class LocalUiHandler(BaseHTTPRequestHandler):
                 )
                 return
             if path == "/api/demo":
-                report = report_from_csv_text(demo_csv_text())
+                report = report_from_csv_text(demo_csv_text(), details_text=DEMO_DETAILS)
                 report["source"] = {
                     "kind": "synthetic-demo",
                     "label": "SYNTHETIC DEMO DATA — not real trades",
@@ -293,14 +336,56 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             self._send_json(exc.status, {"ok": False, "error": exc.message, "errors": exc.errors})
         except CsvImportError as exc:
             self._send_json(400, {"ok": False, "error": exc.message, "errors": exc.errors})
-        except (AmountError, TradeError) as exc:
+        except (AmountError, TradeError, PriceError) as exc:
             self._send_json(400, {"ok": False, "error": str(exc), "errors": []})
         except Exception as exc:  # noqa: BLE001 - local server must return JSON, not crash
             self._send_json(500, {"ok": False, "error": f"Local server error: {exc}", "errors": []})
 
+    def _require_same_origin_json(self):
+        """Refuse posts another website could make the browser send.
+
+        A cross-site JSON content type needs a preflight this server never
+        grants; the Host check stops DNS rebinding.
+        """
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            raise UiRequestError(403, "Requests must be addressed to localhost")
+        if self.headers.get_content_type() != "application/json":
+            raise UiRequestError(415, "Content-Type must be application/json")
+
+    def _post_prices(self, path):
+        self._require_same_origin_json()
+        data = self._read_json()
+        service = self.server.price_service
+        if path == "/api/prices":
+            result = service.value(
+                _price_holdings(data.get("holdings")),
+                online=data.get("online") is True,
+            )
+            for row in result["rows"]:
+                value = row["value_aud"]
+                row["value_aud_display"] = (
+                    None if value is None else money(Decimal(value))
+                )
+            result["total_aud_display"] = money(Decimal(result["total_aud"]))
+            self._send_json(200, {"ok": True, **result})
+            return
+        if data.get("kind") == "price":
+            service.set_price(
+                data.get("market"), data.get("code"),
+                data.get("price"), data.get("currency") or "AUD",
+            )
+        elif data.get("kind") == "fx":
+            service.set_fx(data.get("currency"), data.get("rate"))
+        else:
+            raise UiRequestError(400, "kind must be 'price' or 'fx'")
+        self._send_json(200, {"ok": True})
+
     def do_POST(self):
         parsed = urlparse(self.path)
         try:
+            if parsed.path in ("/api/prices", "/api/prices/override"):
+                return self._post_prices(parsed.path)
             if parsed.path in ("/api/ai/status", "/api/ai/assist"):
                 self._handle_ai(parsed.path)
                 return
@@ -312,7 +397,7 @@ class LocalUiHandler(BaseHTTPRequestHandler):
                 return
             if parsed.path != "/api/report":
                 raise UiRequestError(404, "Not found")
-            data = self._read_json()
+            data = self._read_json(limit=2 * MAX_CSV_BYTES + 4096)
             csv_text = data.get("csv")
             if not isinstance(csv_text, str):
                 raise UiRequestError(400, "JSON field 'csv' must be the CSV text")
@@ -321,7 +406,9 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             discount = _parse_decimal_field(data.get("discount"), "discount", Decimal("0.5"))
             if discount < 0 or discount > 1:
                 raise UiRequestError(400, "discount must be between 0 and 1")
-            report = report_from_csv_text(csv_text, fy, prior_losses, discount)
+            report = report_from_csv_text(csv_text, fy, prior_losses, discount,
+                DEMO_DETAILS if data.get("demo_details") is True and csv_text == demo_csv_text()
+                else data.get("details_csv"))
             report["source"] = {
                 "kind": "local-csv",
                 "label": "Imported locally in this browser session",
@@ -331,7 +418,7 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             self._send_json(exc.status, {"ok": False, "error": exc.message, "errors": exc.errors})
         except CsvImportError as exc:
             self._send_json(400, {"ok": False, "error": exc.message, "errors": exc.errors})
-        except (AmountError, TradeError) as exc:
+        except (AmountError, TradeError, PriceError) as exc:
             self._send_json(400, {"ok": False, "error": str(exc), "errors": []})
         except Exception as exc:  # noqa: BLE001 - local server must return JSON, not crash
             self._send_json(500, {"ok": False, "error": f"Local server error: {exc}", "errors": []})
@@ -344,11 +431,13 @@ def make_server(
     allow_non_local=False,
     data_dir=None,
     portfolio_db=None,
+    price_service=None,
 ):
     if not allow_non_local and host not in LOCAL_HOSTS:
         raise ValueError("The UI server binds to localhost only")
     portfolios = _private_database(Path(portfolio_db)) if portfolio_db else None
     httpd = ThreadingHTTPServer((host, port), LocalUiHandler)
+    httpd.price_service = price_service or PriceService()
     httpd.bind_host = host
     httpd.data_dir = Path(data_dir) if data_dir else None
     httpd.portfolios = portfolios

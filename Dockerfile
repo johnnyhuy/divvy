@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /build
 
 COPY pyproject.toml README.md CHANGELOG.md CONTRIBUTING.md MANIFEST.in ./
-COPY cgt.py income.py ./
+COPY cgt.py income.py cash.py divvy_review.py divvy_actions.py cgt_export.py ./
 COPY divvy_ui ./divvy_ui
 
 RUN python -m pip wheel --no-cache-dir --wheel-dir /wheels .

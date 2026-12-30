@@ -48,7 +48,22 @@ def test_synthetic_demo():
                     expect(target).to_contain_text(content)
                     if output:
                         page.screenshot(path=Path(output) / f"{view}.png", full_page=True)
+                page.goto(f"http://127.0.0.1:{server.server_port}/#/holdings")
+                page.get_by_label("Inspect holding").select_option("SYNA.ASX")
+                expect(page.locator("#overview")).to_contain_text("294.00")
+                page.get_by_label("Group by", exact=True).select_option("sector")
+                expect(page.locator(".weights")).to_contain_text("Financials")
+                page.locator('[data-view="explore"]').click()
+                expect(page.locator("#breakdown")).to_contain_text("Partially sold")
+                page.locator('[data-view="transactions"]').click()
+                page.locator("#view-transactions select").first.select_option("FY2026")
+                expect(page.locator("#view-transactions")).not_to_contain_text("2024-03-01")
                 assert not errors, errors
+                page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+                page.context.set_offline(True)
+                page.reload()
+                page.get_by_role("button", name="Load synthetic demo").click()
+                expect(page.locator("#view-transactions")).to_contain_text("SYNA")
             finally:
                 server.shutdown()
                 thread.join()

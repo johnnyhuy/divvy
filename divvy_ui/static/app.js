@@ -13,9 +13,9 @@ import { createStore, KEY, selectView } from "./js/store.js";
 import { createTaskViews } from "./js/tasks.js";
 import { createWorkspace, SCREENS } from "./js/workspace.js";
 
-const REPORTS = { holdings: "Holdings", cgt: "CGT summary", historical: "Historical cost", eofy: "EOFY labels" };
+const REPORTS = { explore: "Reports", transactions: "Transactions", holdings: "Holdings", cgt: "CGT summary", historical: "Historical cost", eofy: "EOFY labels" };
 const TASKS = { inbox: "Inbox", today: "Today", upcoming: "Upcoming" };
-const ICONS = { performance: "cgt", import: "inbox", review: "check", cash: "holdings", portfolios: "project" };
+const ICONS = { explore: "cgt", transactions: "inbox", performance: "cgt", import: "inbox", review: "check", cash: "holdings", portfolios: "project" };
 
 function usableStorage() {
   try {
@@ -252,3 +252,5 @@ setRail(settings.get().railCollapsed);
 showRoute();
 document.body.classList.add("ready");
 portfolios.start();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

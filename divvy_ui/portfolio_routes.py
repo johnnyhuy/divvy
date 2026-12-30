@@ -41,6 +41,15 @@ def _act(store, data):
     action = data.get("action")
     if action == "list":
         return {"available": True, "portfolios": _listing(store)}
+    if action == "consolidate":
+        rows = []
+        total = Decimal(0)
+        for key, owner, _ in store.list_portfolios():
+            capital = store.report(key)["capital"]
+            total += Decimal(capital["holdings_cost_total"])
+            rows.append({"owner": owner, "cost": capital["holdings_cost_total_display"],
+                         "positions": capital["holding_count"]})
+        return {"rows": rows, "cost": f"${total:,.2f}"}
     if action == "create":
         key = store.create(data.get("owner"))
         return {"id": key, "portfolios": _listing(store)}

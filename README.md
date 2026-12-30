@@ -260,3 +260,30 @@ Neither reduces income. Supply eligible amounts from your records. The report
 does not assess [franking eligibility](https://www.ato.gov.au/TH_myTaxDividends),
 apply the [FITO limit](https://www.ato.gov.au/individuals-and-families/income-deductions-offsets-and-records/tax-offsets/tax-offsets-a-m/claiming-a-foreign-income-tax-offset),
 calculate deductions or determine whole-return taxable income.
+
+### Portfolio analysis
+
+Open Holdings and load the synthetic demo to try a cost allocation chart and
+holding history. Supply a separate CSV with columns
+`market,code,sector,country,group,price_aud` to classify open holdings.
+Only the first two columns are required. Missing prices leave the complete
+market value unavailable. The selection resets when you change ledgers.
+The default demo can reload offline after the service worker installs.
+Only the application shell and bundled synthetic data are cached.
+
+Reports separates financial-year sales and realised gains from current
+open positions. Compare saved costs adds independently calculated open costs
+across owners without combining parcel histories, taxes or income.
+Online quote refresh is manual. Symbols and currency pairs can go to Yahoo
+Finance or CoinGecko. Results are indicative and cached on the server.
+
+### Local CLI tools
+
+- Preview an IBKR Flex export with
+  `python -m divvy_ui.ibkr preview ledger.csv flex.xml`. Review before using
+  `commit` in place of `preview`. Use `undo ledger.csv` to reverse that import.
+- The CGT engine supports corporate actions including AMIT and DRP through
+  the CLI. The browser trade validator supports Buy, Sell, Split and Adjustment.
+- Run `cgt-export samples/demo-trades.synthetic.csv summary.pdf --fy 2026`
+  or choose a .csv destination. See `cgt-export --help` for disposal simulations.
+  Keep exports and import receipts private and outside the repository.

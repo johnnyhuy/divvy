@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/components.css">
   <script type="module" src="/static/app.js"></script>
+  <link rel="manifest" href="/manifest.webmanifest">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -43,6 +44,8 @@
       <h2 class="rail-heading" id="portfolio-heading">Portfolio</h2>
       <ul class="nav-list" aria-labelledby="portfolio-heading">
         <li><a class="nav" href="#/holdings" data-view="holdings" title="Holdings"><span data-icon="holdings"></span><span class="nav-label">Holdings</span><span class="count" data-count="holdings"></span></a></li>
+        <li><a class="nav" href="#/explore" data-view="explore"><span data-icon="cgt"></span><span class="nav-label">Reports</span></a></li>
+        <li><a class="nav" href="#/transactions" data-view="transactions"><span data-icon="cgt"></span><span class="nav-label">Transactions</span></a></li>
         <li><a class="nav" href="#/performance" data-view="performance" title="Performance"><span data-icon="cgt"></span><span class="nav-label">Performance</span></a></li>
         <li><a class="nav" href="#/cgt" data-view="cgt" title="CGT summary"><span data-icon="cgt"></span><span class="nav-label">CGT summary</span><span class="count" data-count="cgt"></span></a></li>
         <li><a class="nav" href="#/historical" data-view="historical" title="Historical cost"><span data-icon="historical"></span><span class="nav-label">Historical cost</span></a></li>
@@ -109,7 +112,27 @@
 
           <section id="status" class="status" role="status" hidden></section>
 
+          <section id="view-explore" class="view" hidden>
+            <nav class="report-links">
+              <a href="#/holdings">Holdings</a><a href="#/performance">Performance</a>
+              <a href="#/transactions">Transactions</a><a href="#/historical">Historical cost</a>
+              <a href="#/cgt">Tax summary</a><a href="#/eofy">EOFY and income</a>
+            </nav>
+            <div id="breakdown"></div>
+            <h2>All saved portfolios</h2>
+            <p class="note">Analysis only. Each owner’s open parcels are calculated separately. Unsaved changes are excluded.</p>
+            <button class="button" id="combine">Compare saved costs</button>
+            <div id="comparison" role="status"></div>
+          </section>
+          <section id="view-transactions" class="view" hidden></section>
           <section id="view-holdings" class="view" aria-label="Holdings" hidden>
+            <div id="overview"></div>
+            <details>
+              <summary>Supply classifications and AUD prices</summary>
+              <p class="note">Use a CSV with market, code, sector, country, group and price_aud. Only market and code are required. Applies to this session only.</p>
+              <input type="file" accept=".csv" aria-label="Holding details CSV" id="holding-details">
+              <button id="remove-details" class="button">Remove details</button>
+            </details>
             <div id="holdings-empty" class="empty">Import a CSV or load the synthetic demo to see open parcels.</div>
             <div id="holdings-body" hidden>
               <dl class="figures" id="holdings-figures"></dl>

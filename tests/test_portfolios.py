@@ -89,3 +89,18 @@ def test_failed_writes_preserve_both_owners(tmp_path):
         (a, "Synthetic A", True),
         (b, "Synthetic B", False),
     ]
+
+
+def test_consolidated_cost_is_read_only(tmp_path):
+    from divvy_ui.portfolio_routes import handle
+
+    store = PortfolioStore(tmp_path / "synthetic.sqlite")
+    trades = synthetic(20, "1").trades.splitlines(keepends=True)
+    for owner in ("A", "B"):
+        store.create(owner, Inputs(trades="".join(trades[:2])))
+    before = store.list_portfolios()
+    result = handle(store, {"action": "consolidate"})
+    assert result == {"cost": "$200.00", "rows": [
+        {"owner": owner, "positions": 1, "cost": "$100.00"} for owner in ("A", "B")
+    ]}
+    assert store.list_portfolios() == before

@@ -1,3 +1,4 @@
+import { renderAnalysis } from "./analysis.js";
 // Trade import and the financial views. Figures come from the server's CGT engine;
 // trades stay in memory and are never written to browser storage.
 import { $, h } from "./dom.js";
@@ -12,6 +13,7 @@ const state = {
 };
 
 const els = {
+  details: $("#holding-details"),
   file: document.getElementById("csv-file"),
   loadDemo: document.getElementById("load-demo"),
   clearData: document.getElementById("clear-data"),
@@ -341,6 +343,7 @@ export const onReport = (listener) => listeners.add(listener);
 
 function render(report) {
   state.report = report;
+  renderAnalysis(report);
   fillHoldings(report);
   fillCgt(report);
   fillEofy(report);
@@ -351,11 +354,20 @@ function render(report) {
 }
 
 async function postReport(csvText) {
+  const demo = state.sourceKind === "demo";
+  const details = els.details.files[0];
+  if (!navigator.onLine && !details && demo && +els.fy.value === 2026 && +els.priorLosses.value === 0 && +els.discount.value === 0.5) {
+    const response = await fetch("/api/demo");
+    if (!response.ok) throw new Error("Demo unavailable");
+    return response.json();
+  }
   const response = await fetch("/api/report", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       csv: csvText,
+      demo_details: demo && !details,
+      details_csv: details ? await details.text() : undefined,
       fy: els.fy.value,
       prior_losses: els.priorLosses.value,
       discount: els.discount.value,
@@ -411,9 +423,16 @@ async function calculateCurrent() {
   }
 }
 
+els.details.addEventListener("change", calculateCurrent);
+$("#remove-details").onclick = () => {
+  els.details.value = "";
+  if (state.csvText) calculateCurrent();
+};
+
 els.file.addEventListener("change", async () => {
   const file = els.file.files && els.file.files[0];
   if (!file) return;
+  els.details.value = "";
   state.csvText = await file.text();
   state.sourceKind = "file";
   els.source.textContent = "Local file: " + file.name;
@@ -425,6 +444,7 @@ els.loadDemo.addEventListener("click", async () => {
   try {
     const response = await fetch("/api/demo.csv");
     if (!response.ok) throw new Error("Could not read the synthetic demo CSV");
+    els.details.value = "";
     state.csvText = await response.text();
     state.sourceKind = "demo";
     els.source.textContent = "SYNTHETIC DEMO DATA — not real trades";
@@ -452,6 +472,7 @@ els.clearData.addEventListener("click", () => {
   state.csvText = "";
   state.sourceKind = "";
   els.file.value = "";
+  els.details.value = "";
   els.source.textContent = "No trades loaded.";
   clearStatus();
   render(null);
@@ -479,6 +500,7 @@ export async function showPortfolio(portfolio) {
   state.sourceKind = "portfolio";
   state.sourceName = portfolio.owner;
   els.file.value = "";
+  els.details.value = "";
   els.fy.value = portfolio.fy;
   els.priorLosses.value = portfolio.prior_losses;
   els.discount.value = portfolio.discount;
