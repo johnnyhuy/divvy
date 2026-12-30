@@ -89,13 +89,18 @@ SELL = "2026-03-02,SYNA,Sell,4,8.00,1.00,R2"
 
 def test_broker_preview_writes_nothing_then_commit_replay_and_undo(api):
     a, b = api.create("Person A"), api.create("Trust B")
+    second = broker([BUY.replace("10,5.00", "77,9.00")])
+    other = api.ok("import.broker.preview", id=b, **second)
+    commit(api, b, "import.broker.commit", other, **second)
+    original = api.load(b)["trades"]
+    assert "SYNA" in original and "77" in original
     preview = api.ok("import.broker.preview", id=a, **broker([BUY, SELL]))
     assert preview["counts"] == {"new": 2, "duplicate": 0, "skipped": 0, "error": 0}
     assert api.load(a)["trades"] == ""
     commit(api, a, "import.broker.commit", preview, **broker([BUY, SELL]))
     stored = api.load(a)["trades"]
     assert stored.count("SYNA") == 2
-    assert api.load(b)["trades"] == ""  # Same ticker in another entity is untouched.
+    assert api.load(b)["trades"] == original
 
     again = api.ok("import.broker.preview", id=a, **broker([BUY, SELL]))
     assert again["counts"]["new"] == 0 and again["counts"]["duplicate"] == 2
@@ -106,6 +111,7 @@ def test_broker_preview_writes_nothing_then_commit_replay_and_undo(api):
     assert len(history[0]["sha256"]) == 64
     api.ok("import.undo", id=a, import_id=history[0]["id"])
     assert api.load(a)["trades"] == ""
+    assert api.load(b)["trades"] == original
 
 
 def test_commit_is_refused_when_the_file_or_portfolio_changed(api):
@@ -337,3 +343,14 @@ def test_routes_require_a_database_a_portfolio_and_the_local_page(api):
     with running(None) as base:
         status, payload = Api(base).post("/api/workspace", {"action": "review.list", "id": "x"})
         assert status == 409 and "--portfolio-db" in payload["error"]
+
+
+def test_foreign_holding_requires_closing_fx(api):
+    a = api.create("Person A")
+    data = workbook(rows=[TRADES[0], TRADES[2]])
+    preview = api.ok("import.workbook.preview", id=a, **data)
+    commit(api, a, "import.workbook.commit", preview, **data)
+    prices = {"prices": {"NASDAQ:SYNU": {"2026-06-30": "120"}}}
+    api.ok("market.save", id=a, filename="usd.json", content=json.dumps(prices))
+    status, error = api.fail("performance.run", id=a, fy=2026)
+    assert status == 400 and "fx" in str(error).lower(), error

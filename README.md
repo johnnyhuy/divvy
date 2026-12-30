@@ -51,9 +51,19 @@ python -m divvy_ui --portfolio-db ~/.local/share/divvy/portfolios.sqlite3
 ```
 
 The folder must already exist. Divvy makes the file readable only by your
-account; it is not encrypted. Screens marked
-**Preview** (spreadsheet import, performance, review queue and cash) show
-synthetic data only and save nothing.
+account. The database is unencrypted. Create or open a portfolio before
+importing broker CSVs or mapped trade and income workbooks. Review the
+reconciliation and resolve ambiguous rows before committing. Undo is limited
+to the latest eligible import and is blocked by intervening changes.
+
+The review queue, settlement ledger and uploaded performance prices belong
+to the selected portfolio. A cash reversal adds a referenced entry and cannot
+be undone. Calculations use local data and require the server to be running.
+Stop the server before copying the database for backup or restore.
+
+The default Compose service mounts /data but does not pass --portfolio-db.
+It therefore does not persist portfolios across restarts. Use the loopback
+command above for saved portfolios. Keep the service private.
 
 - Quick add (`Q`) reads dates, times, `p1`–`p3`, `#project` and reminders such as
   `!30m` from the task name. `Cmd/Ctrl+K` searches, and `?` lists shortcuts.

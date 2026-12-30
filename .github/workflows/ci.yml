@@ -78,7 +78,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev]" playwright
       - run: python -m playwright install --with-deps chromium
-      - run: DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR=ui-smoke-artifacts python -m pytest tests/test_ui_smoke.py tests/test_ui_tasks.py
+      - run: DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR=ui-smoke-artifacts python -m pytest tests/test_ui_smoke.py tests/test_ui_tasks.py tests/test_ui_flows.py tests/test_ui_workflows.py tests/test_portfolio_ui.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
