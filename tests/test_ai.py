@@ -27,7 +27,9 @@ class FakeTransport:
         if method == "GET" and self._is_chat_reply():
             entries = self.installed
             if entries is None:
-                entries = [{"name": name, "id": name} for name in INSTALLED]
+                entries = [
+                    {"name": name, "key": name, "type": "llm"} for name in INSTALLED
+                ]
             return 200, {"models": entries, "data": entries}
         return self.status, self.reply
 
@@ -59,10 +61,46 @@ def test_status_lists_local_chat_models_only():
     assert transport.calls == [("GET", 11434, "/api/tags", None)]
 
 
-def test_status_reads_openai_compatible_model_list():
-    transport = FakeTransport({"data": [{"id": "qwen3-4b"}]})
+def test_status_reads_lm_studio_native_model_list():
+    transport = FakeTransport(
+        {
+            "models": [
+                {"type": "llm", "key": "qwen3-4b"},
+                {"type": "embedding", "key": "nomic-v1.5"},
+            ]
+        }
+    )
     assert ai.status("lmstudio", 4321, transport)["models"] == ["qwen3-4b"]
-    assert transport.calls[0][:3] == ("GET", 4321, "/v1/models")
+    assert transport.calls[0][:3] == ("GET", 4321, "/api/v1/models")
+
+
+def ollama_on_the_wrong_provider(method, port, path, payload=None):
+    """Ollama also speaks /v1, where a hosted alias looks like any other model."""
+    assert method == "GET", "task text must not be sent"
+    if path == "/v1/models":
+        return 200, {"data": [{"id": "relay:latest"}]}
+    if path == "/api/tags":
+        return 200, {
+            "models": [{"name": "relay:latest", "remote_host": "https://x.invalid"}]
+        }
+    return 404, None
+
+
+def test_lm_studio_setting_pointed_at_ollama_sends_nothing():
+    result = ai.status("lmstudio", 11434, ollama_on_the_wrong_provider)
+    assert result["available"] is False
+    with pytest.raises(ai.AiError) as error:
+        ai.assist(
+            {
+                "action": "rewrite",
+                "provider": "lmstudio",
+                "port": 11434,
+                "model": "relay:latest",
+                "title": "T",
+            },
+            ollama_on_the_wrong_provider,
+        )
+    assert error.value.status == 503
 
 
 def test_status_unreachable_explains_setup():

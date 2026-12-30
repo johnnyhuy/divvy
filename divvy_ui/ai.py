@@ -89,7 +89,11 @@ def _models(name, payload):
             if not item.get("remote_host") and not item.get("remote_model")
         ]
     else:
-        names = [item.get("id") for item in payload.get("data", [])]
+        names = [
+            item.get("key")
+            for item in payload["models"]
+            if item.get("type") == "llm"
+        ]
     return [
         model
         for model in names
@@ -100,13 +104,15 @@ def _models(name, payload):
 def status(name, port=None, transport=None):
     transport = transport or loopback_transport
     provider, port = _provider(name, port)
-    path = "/api/tags" if name == "ollama" else "/v1/models"
+    # LM Studio's own list, not the OpenAI-style /v1/models: Ollama serves that too,
+    # without saying which models are hosted elsewhere.
+    path = "/api/tags" if name == "ollama" else "/api/v1/models"
     try:
         code, payload = transport("GET", port, path)
         if code != 200 or not isinstance(payload, dict):
             raise OSError("unexpected reply")
         models = _models(name, payload)
-    except (OSError, http.client.HTTPException, AttributeError, TypeError):
+    except (OSError, http.client.HTTPException, AttributeError, KeyError, TypeError):
         return {
             "available": False,
             "models": [],
