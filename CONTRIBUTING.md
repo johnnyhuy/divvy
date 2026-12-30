@@ -76,34 +76,55 @@ tested commit and each visual loads once per destination. Preserve successful
 links and retry only missing files on the existing post or report.
 
 Verify the Actions JUnit, coverage and synthetic screenshot artifacts.
-Wait for the required **Test and lint** check. Use only squash merges into `main`.
+Wait for all five required checks (Test and lint, python (3.10), python (3.12), python (3.13) and ui-smoke). Use only squash merges into `main`.
 
 ## Releases
 
-Releases are automated with [Release Please](https://github.com/googleapis/release-please)
-via `.github/workflows/release-please.yml`, configured by
-`release-please-config.json` and `.release-please-manifest.json`.
-
 Use Conventional Commit PR titles because PRs are squash-merged into `main`
-and Release Please derives version bumps and `CHANGELOG.md` entries from the
-commit history:
+and Release Please builds `CHANGELOG.md` entries from the commit history:
 
 - `feat:` new user-facing capability
 - `fix:` bug fix
 - `chore:`, `docs:`, `ci:` maintenance, documentation, or workflow changes
 - `feat!:` (or a `BREAKING CHANGE:` footer) breaking change
 
-While the package is pre-1.0 (`bump-minor-pre-major` and
-`bump-patch-for-minor-pre-major` enabled), `feat:` bumps the patch version and
-breaking changes bump the minor version.
+### Stable CalVer releases (`vYYYY.M.PATCH`)
 
-When releasable commits land on `main`, Release Please opens or updates a
-release PR that bumps `[project].version` in `pyproject.toml`, updates
-`.release-please-manifest.json`, and updates `CHANGELOG.md`. Merging that
-release PR creates the `vX.Y.Z` tag and GitHub Release, then automatically
-runs the `build-and-attach` job to verify `pyproject.toml`, run Ruff and the
-test suite, build the sdist and wheel, and attach them to the GitHub Release.
+Stable releases are manual-only and use non-zero-padded PEP 440 / SemVer
+CalVer (`YYYY.M.PATCH`, e.g. `2026.12.0`, `2027.1.0`) via
+`.github/workflows/release-please.yml` and `scripts/calver.py`:
 
-The workflow uses the default `GITHUB_TOKEN` with `permissions: {}` at the top
-level. `release-please` requests only `contents: write` and
-`pull-requests: write`, and `build-and-attach` requests only `contents: write`.
+1. Go to **Actions → Release Please → Run workflow** on `main`.
+2. Leave `version` blank to compute the next UTC `YYYY.M.PATCH` from existing
+   `v*` tags (`YYYY.M.0` for the first release of the month, or
+   `YYYY.M.(max_patch + 1)`), or supply an explicit non-zero-padded override.
+3. Review and merge the generated `chore(main): release YYYY.M.PATCH` PR, which
+   updates `[project].version` in `pyproject.toml` and `CHANGELOG.md`.
+4. Merging that release PR creates the `vYYYY.M.PATCH` tag and GitHub Release
+   (`skip-github-pull-request: true`), then runs `build-and-attach` to verify
+   `pyproject.toml`, run Ruff and the test suite, build the sdist, wheel, and
+   `SHA256SUMS.txt`, and attach them to the GitHub Release.
+
+Normal PR merges into `main` never open release PRs or publish releases.
+
+### Nightly GitHub prereleases (`nightly-YYYY.MM.DD`)
+
+Nightly prereleases are automated via `.github/workflows/nightly.yml` on a
+daily schedule (`0 16 * * *` UTC — 03:00 AEDT / 02:00 AEST) and can also be
+triggered manually with `workflow_dispatch` (`force: true` by default):
+
+- Scheduled runs skip cleanly when `main` has no new commits since the latest
+  `nightly-*` tag.
+- Lint (`ruff check .`), `python tests/test_cgt.py`, `python -m pytest`, and
+  `node --check divvy_ui/static/app.js` run before any build or publish step.
+- `scripts/calver.py next-nightly` computes a `nightly-YYYY.MM.DD` tag (adding
+  `-2`, `-3`, ... on same-day reruns) and a canonical PEP 440 version
+  `YYYY.M.D.devN`. The workflow patches `pyproject.toml` only inside the CI
+  build environment (never committed back to `main`).
+- Builds and attaches the sdist, wheel, and `SHA256SUMS.txt` to a GitHub
+  prerelease (`--prerelease --latest=false`), keeping only the newest 14
+  `nightly-*` prereleases and never modifying `v*` stable releases.
+
+Both workflows use the default `GITHUB_TOKEN` with `permissions: {}` at the top
+level and minimal per-job permissions (`contents: write`, plus
+`pull-requests: write` for `release-please`).

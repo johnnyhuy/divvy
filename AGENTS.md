@@ -14,6 +14,8 @@
   releases. Verify both posts and CI artifacts from .github/workflows/ci.yml.
   After partial uploads retry only missing files, never duplicate successes.
 - Use Conventional Commit PR titles (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`,
-  `feat!:`) so Release Please can automate versioning and releases (see
-  CONTRIBUTING.md).
-- Require the **Test and lint** check before merging into main. Squash merge only.
+  `feat!:`) for Release Please changelogs. Stable CalVer releases are triggered
+  manually via `.github/workflows/release-please.yml`, and nightly prereleases
+  run via `.github/workflows/nightly.yml` (see CONTRIBUTING.md).
+- Require all five checks before merging into main (Test and lint, python (3.10),
+  python (3.12), python (3.13) and ui-smoke). Squash merge only.
