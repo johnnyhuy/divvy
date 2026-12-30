@@ -315,3 +315,9 @@ and optional `income` events for FY and January-June returns. Supply prices
 and FX for both windows. The demo uses separate illustrative historical
 quotes and snapshot prices. Download realised CGT CSV or PDF from CGT summary
 after calculating the selected year. Review warnings before exporting.
+
+The optional `register` array uses the income CSV field names in `income.py`.
+For example, add `"register": [{"code":"FUND","kind":"dividend","pay_date":"2026-06-01","franked":"45","franking_credit":"19.29"}]`.
+This analysis register is separate from the saved income shown in EOFY.
+Unrealised CGT applies supplied 30 June prices to a hypothetical disposal of
+the parcels open at that date. It excludes actual sales from the scenario totals.

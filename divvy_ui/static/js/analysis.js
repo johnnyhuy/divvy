@@ -46,14 +46,18 @@ function transactions(report) {
   const rows = [...report.transactions].sort((a,b) => b.date.localeCompare(a.date));
   const results = h("div");
   const period = select("Period", ["All dates", "FY"+report.fy], draw);
+  const order = select("Sort transactions", ["Newest first", "Oldest first", "Holding"], draw);
   const market = select("Market", ["All markets", ...new Set(rows.map(t => t.market))], draw);
   function draw() {
-    results.replaceChildren(list(rows.filter(t =>
+    const sorted = [...rows];
+    if (order.selectedIndex === 1) sorted.reverse();
+    if (order.selectedIndex === 2) sorted.sort((a,b) => a.code.localeCompare(b.code));
+    results.replaceChildren(list(sorted.filter(t =>
       (!market.selectedIndex || t.market === market.value) &&
       (!period.selectedIndex || (t.date >= (report.fy-1)+"-07-01" && t.date <= report.fy+"-06-30"))),
       {date:"Date",market:"Market",code:"Holding",type:"Activity",qty:"Units",price:"Price",currency:"Currency"}));
   }
-  target.replaceChildren(period, market, results);
+  target.replaceChildren(period, market, order, results);
   draw();
 }
 
@@ -96,10 +100,28 @@ export function renderAnalysis(report) {
   const a = report.analysis;
   const calendar = a.calendar;
   const payments = {market:"Market", code:"Holding", pay_date:"Payment", amount:"AUD"};
+  const sales = h("div");
+  function showSales() {
+    const rows = sold.rows.filter(row => !closed.checked || row.status === "Fully sold");
+    sales.replaceChildren(list(rows, {name:"Holding",status:"Position",qty_sold:"Sold",proceeds_display:"Proceeds",gain_display:"Gain"}));
+  }
+  const closed = h("input", {type:"checkbox", onchange:showSales});
+  showSales();
+  const weights = h("div");
+  const dimension = select("Allocation group", Object.keys(allocation), () => {
+    weights.replaceChildren(list(allocation[dimension.value], {name:"Group",cost_percent:"Cost %",value_percent:"Value %"}));
+  });
+  dimension.dispatchEvent(new Event("change"));
   const reports = {
+    "Performance comparison": () => a.returns && performanceChart(a.returns),
+    "Multi-currency": () => a.currencies && [list(a.currencies, {asset:"Holding",currency:"Currency",local:"Local value",aud:"AUD value"})],
+    "Taxable income": () => a.taxable ? [note("Analysis register · FY"+report.fy),list([a.taxable], {franked:"Franked",unfranked:"Unfranked",franking_credit:"Credits",foreign_income:"Foreign",other_income:"Other",taxable_income:"Taxable AUD"})] : [note("Supply a register in the analysis file or see EOFY for saved income."), h("a", {href:"#/eofy"}, "Saved income")],
+    "Unrealised CGT": () => a.sale.message ? [note(a.sale.message)] : [
+      note("Standalone sale of all open parcels on 30 June "+report.fy+" at supplied AUD prices. Includes prior losses and discount. Excludes realised sales and selling costs."),
+      list([a.sale], {total_gains:"Gross gains",losses:"Losses",discount_amount:"Discount",net:"Net gain"})],
     "Contribution": () => [filter, contributions],
-    "Sold holdings": () => [list(sold.rows, {name:"Holding",status:"Position",qty_sold:"Sold",proceeds_display:"Proceeds",gain_display:"Gain"})],
-    "Allocation": () => [list(allocation.market, {name:"Market",cost_percent:"Cost %",value_percent:"Value %"})],
+    "Sold holdings": () => [h("label", {}, closed, " Closed positions only"), sales],
+    "Allocation": () => [dimension, weights],
     "Unrealised gains": () => [list(values.rows, {name:"Holding",cost_base_display:"Cost",market_value_display:"Value",unrealised_display:"Open gain"})],
     "Period returns": () => a.returns && [list(a.returns, {period:"Period", closing_value_aud_display:"Closing AUD",total_return_pct_display:"Return",capital_return_pct_display:"Capital",income_return_pct_display:"Income"})],
     "Currency gains": () => a.returns && [list(a.returns, {period:"Period",currency_gain_aud_display:"Currency AUD",currency_return_pct_display:"Contribution"})],
@@ -119,4 +141,20 @@ export function renderAnalysis(report) {
   for (const name of Object.keys(reports)) controls.append(button(name, () => show(name)));
   breakdown.replaceChildren(controls, note(a.demo ? "Synthetic FY2026 · Returns use a separate historical price series. Forecasts and index levels are illustrative." : "Open holdings use supplied prices. Returns use historical prices."), output);
   show("Contribution");
+}
+
+function performanceChart(rows) {
+  const chart = h("div", {class:"weights"});
+  const limit = Math.max(0.01, ...rows.flatMap(row =>
+    [Math.abs(Number(row.total_return_pct)), Math.abs(Number(row.benchmark?.total_return_pct ?? 0))]));
+  for (const row of rows) {
+    for (const item of [row, row.benchmark]) {
+      if (!item || item.total_return_pct == null) continue;
+      chart.append(h("div", {}, h("span", {}, row.period),
+        h("meter", {min:-limit, max:limit, value:Number(item.total_return_pct)}),
+        h("strong", {}, item.total_return_pct_display), h("span", {}, item.name || "Portfolio")));
+    }
+  }
+  return [note("Return scale centred at zero · Historical prices"), chart,
+    list(rows, {period:"Period",closing_value_aud_display:"Closing AUD",capital_return_pct_display:"Capital",income_return_pct_display:"Income",currency_return_pct_display:"FX",fees_return_pct_display:"Fees",total_return_pct_display:"Total"})];
 }

@@ -1,7 +1,12 @@
 """Adapt optional local analysis inputs without changing the tax ledger."""
 
+import csv
+from datetime import date
 from decimal import Decimal
+from io import StringIO
 
+from cgt import fy_summary, money, run
+from cgt_export import simulate
 from divvy_ui.analytics import (
     drawdown,
     look_through,
@@ -14,6 +19,30 @@ from divvy_ui.performance import (
     synthetic_demo_income,
     synthetic_demo_market_data,
 )
+from income import FIELDS, income_report
+
+
+def hypothetical_sale(trades, fy, details, prior_losses, discount):
+    day = date(fy, 6, 30)
+    _, holdings, warnings = run([t for t in trades if t["date"] <= day])
+    if warnings:
+        return {"message": "Resolve trade warnings before simulating a sale."}
+    quotes = []
+    for key, parcels in holdings.items():
+        if not parcels:
+            continue
+        price = (details or {}).get(key, {}).get("price")
+        if price is None:
+            return {"message": f"Supply a 30 June AUD price for {key[1]} ({key[0]})."}
+        quotes.append({"market": key[0], "code": key[1], "price_aud": str(price)})
+    if not quotes:
+        return {"message": "No open parcels at 30 June."}
+    sales = simulate(holdings, quotes, day, "sell-all")
+    totals = fy_summary(sales, fy, prior_losses, discount)
+    return {
+        key: money(totals[key])
+        for key in ("total_gains", "losses", "discount_amount", "net")
+    }
 
 
 def analyse(trades, fy, data, demo=False):
@@ -21,6 +50,28 @@ def analyse(trades, fy, data, demo=False):
         raise TypeError("Expected a JSON object")
     if demo:
         data = {
+            "register": [
+                {
+                    "code": "SYNA",
+                    "kind": "dividend",
+                    "pay_date": "2025-09-15",
+                    "franked": "45",
+                    "franking_credit": "19.29",
+                },
+                {
+                    "code": "SYNB",
+                    "kind": "dividend",
+                    "pay_date": "2026-03-20",
+                    "franked": "30",
+                    "franking_credit": "12.86",
+                },
+                {
+                    "code": "SYNC",
+                    "kind": "dividend",
+                    "pay_date": "2026-05-01",
+                    "foreign_income": "24",
+                },
+            ],
             "levels": {"2025-07-01": "100", "2025-12-31": "92", "2026-06-30": "110"},
             "holdings": {
                 "SYNA": ["900", "AUD"],
@@ -54,13 +105,30 @@ def analyse(trades, fy, data, demo=False):
             },
         }
     result = {"demo": demo}
+    if "register" in data:
+        stream = StringIO()
+        writer = csv.DictWriter(stream, fieldnames=FIELDS)
+        writer.writeheader()
+        writer.writerows(data["register"])
+        stream.seek(0)
+        result["taxable"] = {
+            key: money(value) for key, value in income_report(stream, fy).items()
+        }
     if "calendar" in data:
         result["calendar"] = calendar_report(**data["calendar"])
     if "levels" in data:
         result["drawdown"] = drawdown(data["levels"])
     if "holdings" in data:
         snapshot = value_holdings(data["holdings"], data.get("fx", {}))
-        result["snapshot"] = snapshot
+        result["currencies"] = [
+            {
+                "asset": asset,
+                "currency": currency,
+                "local": str(amount),
+                "aud": money(Decimal(snapshot["values"][asset])),
+            }
+            for asset, (amount, currency) in data["holdings"].items()
+        ]
         weights = data.get("weights", {})
         if any(asset in weights for members in weights.values() for asset in members):
             raise ValueError("Supply one level of fund weights per file")
@@ -81,7 +149,7 @@ def analyse(trades, fy, data, demo=False):
             benchmark="SYN_ASX200" if demo else data.get("benchmark"),
         )
         result["returns"] = [
-            {"period": period, **report["portfolio"]}
+            {"period": period, **report["portfolio"], "benchmark": report["benchmark"]}
             for period, report in windows.items()
         ]
         result["income"] = [

@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 import cgt_export
 from cgt import DEFAULT_METHOD, AmountError, TradeError, fy_summary, money, run
 from divvy_ui import ai, portfolio_routes, workflows
-from divvy_ui.analysis_inputs import analyse
+from divvy_ui.analysis_inputs import analyse, hypothetical_sale
 from divvy_ui.csv_import import (
     MAX_CSV_BYTES,
     CsvImportError,
@@ -158,6 +158,7 @@ def report_from_csv_text(
             demo=analysis is None and details_text == DEMO_DETAILS and fy == 2026
             and csv_text == demo_csv_text(),
         )
+        report["analysis"]["sale"] = hypothetical_sale(trades, fy, details, prior_losses, discount)
     except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError, IndexError) as exc:
         raise UiRequestError(400, f"Check analysis inputs: {exc}") from exc
     return report

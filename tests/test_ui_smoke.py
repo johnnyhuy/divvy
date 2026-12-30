@@ -55,6 +55,10 @@ def test_synthetic_demo():
                 expect(page.locator(".weights")).to_contain_text("Financials")
                 page.locator('[data-view="explore"]').click()
                 for name, expected in [
+                    ("Performance comparison", "SYN_ASX200"),
+                    ("Multi-currency", "$600.00"),
+                    ("Taxable income", "$131.15"),
+                    ("Unrealised CGT", "$427.85"),
                     ("Contribution", "146.00"), ("Sold holdings", "Partially sold"),
                     ("Allocation", "2.91"), ("Unrealised gains", "294.00"),
                     ("Period returns", "23.46%"), ("Currency gains", "Jan-Jun 2026"),
@@ -64,6 +68,9 @@ def test_synthetic_demo():
                 ]:
                     page.locator("#breakdown").get_by_role("button", name=name, exact=True).click()
                     expect(page.locator("#breakdown [aria-live]")).to_contain_text(expected)
+                page.locator("#breakdown").get_by_role("button", name="Sold holdings").click()
+                page.get_by_label("Closed positions only").check()
+                expect(page.locator("#breakdown")).to_contain_text("No matching rows")
                 for route in ("holdings", "performance", "transactions", "historical", "eofy", "cgt"):
                     page.locator(f'.report-links a[href="#/{route}"]').click()
                     target = "#workspace-view" if route == "performance" else "#view-" + route
@@ -75,6 +82,8 @@ def test_synthetic_demo():
                         page.locator(f'[data-export="{extension}"]').click()
                     assert expected in download.value.path().read_bytes()
                 page.locator('[data-view="transactions"]').click()
+                page.get_by_label("Sort transactions").select_option("Oldest first")
+                expect(page.locator("#view-transactions .ledger > div").first).to_contain_text("2024-03-01")
                 page.locator("#view-transactions select").first.select_option("FY2026")
                 expect(page.locator("#view-transactions")).not_to_contain_text("2024-03-01")
                 assert not errors, errors
