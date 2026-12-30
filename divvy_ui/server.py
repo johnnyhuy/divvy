@@ -324,6 +324,16 @@ class LocalUiHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/demo":
                 report = report_from_csv_text(demo_csv_text(), details_text=DEMO_DETAILS)
+                # Keep the closed v1 response separate from UI-specific details.
+                report["core"] = {
+                    "version": 1,
+                    "fy": report["fy"],
+                    "warnings": report["warnings"],
+                    "eofy": {
+                        key: report["eofy"][key]
+                        for key in ("label_18h", "label_18a", "label_18v")
+                    },
+                }
                 report["source"] = {
                     "kind": "synthetic-demo",
                     "label": "SYNTHETIC DEMO DATA — not real trades",

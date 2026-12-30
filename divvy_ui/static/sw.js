@@ -1,7 +1,7 @@
 // Bump when the shell or bundled synthetic report changes.
-const cacheName = "divvy-shell-v2";
+const cacheName = "divvy-shell-v3";
 const assets = [
-  "/static/components.css", "/api/demo.csv", "/static/js/analysis.js",
+  "/static/components.css", "/static/js/analysis.js",
   "/static/js/ai.js", "/static/js/cash.js", "/static/js/dom.js", "/static/js/editor.js", "/static/js/import.js", "/static/js/layers.js", "/static/js/palette.js", "/static/js/performance.js", "/static/js/portfolios.js", "/static/js/quickadd.js", "/static/js/reminders.js", "/static/js/reports.js", "/static/js/reviewqueue.js", "/static/js/settings.js", "/static/js/shortcuts.js", "/static/js/store.js", "/static/js/tasks.js", "/static/js/ui.js", "/static/js/workspace.js",
   "/", "/index.html", "/static/styles.css", "/static/app.js",
   "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/api/demo",

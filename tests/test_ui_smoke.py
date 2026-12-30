@@ -61,9 +61,27 @@ def test_synthetic_demo():
                 assert not errors, errors
                 page.evaluate("navigator.serviceWorker.ready.then(() => true)")
                 page.context.set_offline(True)
-                page.reload()
+                assert page.reload().from_service_worker
                 page.get_by_role("button", name="Load synthetic demo").click()
                 expect(page.locator("#view-transactions")).to_contain_text("SYNA")
+                paths = page.evaluate("""async () => {
+                    const cache = await caches.open((await caches.keys())[0]);
+                    return (await cache.keys()).map(r => new URL(r.url).pathname);
+                }""")
+                assert [path for path in paths if path.startswith("/api/")] == ["/api/demo"]
+                expect(page.locator("#status")).to_contain_text("Offline synthetic demo")
+                for view, selector, content in [
+                    ("holdings", "#holdings-rows", "SYNA"),
+                    ("cgt", "#cgt-disposal-rows", "SYNC"),
+                    ("historical", "#historical-rows", "SYNA"),
+                    ("eofy", "#label-18h", "$258.31"),
+                ]:
+                    page.locator(f'[data-view="{view}"]').click()
+                    expect(page.locator(selector)).to_contain_text(content)
+                    if output:
+                        page.screenshot(path=Path(output) / f"offline-{view}.png", full_page=True)
+                expect(page.locator("#label-18a")).to_have_text("$131.31")
+                expect(page.locator("#label-18v")).to_have_text("$0.00")
             finally:
                 server.shutdown()
                 thread.join()

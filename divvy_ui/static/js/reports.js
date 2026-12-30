@@ -442,6 +442,19 @@ els.file.addEventListener("change", async () => {
 
 els.loadDemo.addEventListener("click", async () => {
   try {
+    if (!navigator.onLine) {
+      if (state.portfolio) throw new Error("Return online before replacing saved inputs.");
+      state.csvText = "";
+      state.sourceKind = "demo";
+      els.details.value = "";
+      els.fy.value = "2026";
+      els.priorLosses.value = "0";
+      els.discount.value = "0.5";
+      render(await postReport(""));
+      els.source.textContent = "Synthetic demo";
+      showStatus("ok", "Offline synthetic demo · FY2026");
+      return;
+    }
     const response = await fetch("/api/demo.csv");
     if (!response.ok) throw new Error("Could not read the synthetic demo CSV");
     els.details.value = "";
