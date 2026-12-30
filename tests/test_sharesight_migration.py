@@ -642,7 +642,8 @@ def test_trades_end_to_end_preserves_fy2026_exact_totals(tmp_path):
     # - Long-term gain:  Buy 100 SYNB @ 10.00 (2024-01-01), Sell 100 @ 45.7951 (2026-02-15) -> +3579.51
     # - Capital loss:    Buy 100 SYNC @ 30.00 (2025-09-01), Sell 100 @ 10.00   (2026-03-15) -> -2000.00
     # 18H = 6420.49 + 3579.51 = 10000.00; losses = 2000.00 offset short -> 4420.49;
-    # 50% discount on long 3579.51 = 1789.755 -> 1789.76; 18A = 4420.49 + 1789.75 = 6210.24.
+    # 50% discount on long 3579.51 = 1789.755 -> 1789.76 ROUND_HALF_UP;
+    # taxable long = 3579.51 - 1789.76 = 1789.75; 18A = 4420.49 + 1789.75 = 6210.24.
     wb = build_xlsx(
         {
             "All Trades": [
