@@ -55,6 +55,18 @@ Open http://127.0.0.1:8765/
 
 The UI reuses the calculator engine. It does not reimplement FIFO, discount or loss-offset maths.
 
+### Docker Compose (self-host)
+
+Run the UI and CLI in a hardened local container with a persistent `/data` volume, built-in healthcheck, and localhost-only port binding (`127.0.0.1:8765`):
+
+```sh
+cp .env.example .env   # optional local overrides (.env is gitignored)
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8765/api/health
+```
+
+See [`docs/docker-compose.md`](docs/docker-compose.md) for persistent volume usage, secrets hygiene, and tested backup/restore commands.
+
 ## Stake Investment Activity XLSX
 
 Run locally with a private CSV path. Preview reads both files without writing.
