@@ -76,7 +76,15 @@ h1 { font-size: 2.4rem; }
   align-items: end;
 }
 
-.controls { margin-top: 1rem; }
+.controls, .import-row + .import-row { margin-top: 1rem; }
+.dimension { display: inline-grid; gap: 0.3rem; font-size: 0.9rem; }
+.dimension select {
+  font: inherit;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
 .controls label, .file-label {
   display: grid;
   gap: 0.3rem;

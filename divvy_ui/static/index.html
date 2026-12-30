@@ -28,6 +28,13 @@
         <button type="button" id="load-demo">Load synthetic demo</button>
         <button type="button" id="clear-data" class="ghost">Clear</button>
       </div>
+      <div class="import-row">
+        <label class="file-label">
+          Holding details CSV (optional)
+          <input id="details-file" type="file" accept=".csv,text/csv">
+        </label>
+      </div>
+      <p class="note">Columns: <code>market,code,sector,country,group,price_aud</code>. Supplies classifications and current AUD prices for the Portfolio view.</p>
       <p id="source-label" class="source-label">No trades loaded.</p>
       <div class="controls">
         <label>Financial year ending 30 June
@@ -49,6 +56,7 @@
       <button type="button" class="tab active" data-view="holdings">Holdings</button>
       <button type="button" class="tab" data-view="cgt">CGT summary</button>
       <button type="button" class="tab" data-view="historical">Historical cost</button>
+      <button type="button" class="tab" data-view="portfolio">Portfolio</button>
       <button type="button" class="tab" data-view="eofy">EOFY 18A / 18H / 18V</button>
     </nav>
 
@@ -130,6 +138,59 @@
             <th class="num">Closing cost</th>
           </tr></thead>
           <tbody id="historical-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="view-portfolio" class="panel view" hidden>
+      <h2>Portfolio</h2>
+      <div id="portfolio-empty" class="empty">Load trades to see allocation, contribution and sold holdings.</div>
+      <div id="portfolio-body" hidden>
+        <p id="portfolio-notes" class="note"></p>
+
+        <h3>Cost versus market value</h3>
+        <p class="note">Parcels held after all loaded trades, valued at the prices you supplied. Unrealised figures are not tax figures.</p>
+        <dl class="figures" id="portfolio-figures"></dl>
+        <table id="value-table">
+          <thead><tr><th>Holding</th><th class="num">Quantity</th><th class="num">Price (AUD)</th><th class="num">Cost base</th><th class="num">Market value</th><th class="num">Unrealised</th><th class="num">Unrealised %</th></tr></thead>
+          <tbody></tbody>
+        </table>
+
+        <h3>Allocation</h3>
+        <label class="dimension">Group by
+          <select id="allocation-dimension">
+            <option value="market">Market</option>
+            <option value="sector">Sector</option>
+            <option value="country">Country</option>
+            <option value="group">Custom group</option>
+          </select>
+        </label>
+        <table id="allocation-table">
+          <thead><tr><th>Group</th><th class="num">Cost base</th><th class="num">% of cost</th><th class="num">Market value</th><th class="num">% of value</th></tr></thead>
+          <tbody></tbody>
+        </table>
+
+        <h3>Contribution</h3>
+        <p class="note">Realised: gains of the selected financial year, before discount and loss offsets. Unrealised: holdings held now. Share is each signed amount over the sum of absolute amounts in its column.</p>
+        <label class="dimension">Group by
+          <select id="contribution-dimension">
+            <option value="holding">Holding</option>
+            <option value="market">Market</option>
+            <option value="sector">Sector</option>
+            <option value="country">Country</option>
+            <option value="group">Custom group</option>
+          </select>
+        </label>
+        <table id="contribution-table">
+          <thead><tr><th>Group</th><th class="num">Realised</th><th class="num">Share %</th><th class="num">Unrealised</th><th class="num">Share %</th></tr></thead>
+          <tbody></tbody>
+        </table>
+
+        <h3>Sold securities in the financial year</h3>
+        <div id="sold-empty" class="empty" hidden>No disposals in this financial year.</div>
+        <table id="sold-table">
+          <thead><tr><th>Holding</th><th>Status</th><th class="num">Quantity sold</th><th class="num">Held at 30 June</th><th class="num">Cost base</th><th class="num">Proceeds</th><th class="num">Gain / loss</th></tr></thead>
+          <tbody></tbody>
         </table>
       </div>
     </section>

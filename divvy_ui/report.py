@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from cgt import fy_summary, money, run
 from divvy_ui.historical_cost import historical_cost
+from divvy_ui.portfolio import build_portfolio
 
 # ATO supplementary return question 18 labels, mapped from fy_summary keys
 # already produced by the calculator on main:
@@ -161,12 +162,15 @@ def eofy_from_summary(summary):
     }
 
 
-def build_report(trades, fy, prior_losses=Decimal(0), discount=Decimal("0.5")):
+def build_report(
+    trades, fy, prior_losses=Decimal(0), discount=Decimal("0.5"), details=None
+):
     """Run the existing engine and return a UI-ready report dict."""
     disposals, parcels, warnings = run(trades)
     summary = fy_summary(disposals, fy, prior_losses, discount)
     holdings = holdings_from_parcels(parcels, trades)
     eofy = eofy_from_summary(summary)
+    historical = historical_cost(trades, fy)
     return {
         "fy": fy,
         "prior_losses": _plain(prior_losses),
@@ -176,7 +180,10 @@ def build_report(trades, fy, prior_losses=Decimal(0), discount=Decimal("0.5")):
         "holdings": holdings,
         "holding_count": len(holdings),
         "eofy": eofy,
-        "historical_cost": historical_cost(trades, fy),
+        "historical_cost": historical,
+        "portfolio": build_portfolio(
+            trades, fy, disposals, parcels, historical, details
+        ),
         "empty": {
             "no_trades": len(trades) == 0,
             "no_holdings": len(holdings) == 0,

@@ -50,7 +50,8 @@ Open http://127.0.0.1:8765/
 
 - **Load synthetic demo** uses labelled fictional `SYNA` / `SYNB` / `SYNC` / `SYND` rows.
 - **Choose CSV** loads a local trades file. Invalid rows are listed with line number, field and reason.
-- Switch **Holdings**, **CGT summary**, **Historical cost**, and **EOFY 18A / 18H / 18V**.
+- Switch **Holdings**, **CGT summary**, **Historical cost**, **Portfolio**, and **EOFY 18A / 18H / 18V**.
+- Portfolio shows cost versus market value, allocation by market, sector, country and custom group, realised and unrealised contribution, and securities sold in the financial year (partially or fully). Supply an optional holding details CSV for classifications and current AUD prices: `market,code,sector,country,group,price_aud`. `market` and `code` must match the trades; other columns may be omitted or blank. Nothing is fetched or guessed: blank classifications show as `Unclassified`, and market value totals stay blank until every open holding has a price. Contribution share is each signed gain over the sum of absolute gains in the same column. Keep the file outside git.
 - Historical cost shows opening (prior 30 June) and closing (selected 30 June) quantities and AUD cost bases, net additions/adjustments, and disposed cost. Download the local CSV for reconciliation. Future trades are excluded and fully sold holdings remain visible. No live prices or inferred missing trade history; resolve engine warnings before export. Keep the CSV outside git.
 
 The UI reuses the calculator engine. It does not reimplement FIFO, discount or loss-offset maths.
