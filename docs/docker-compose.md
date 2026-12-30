@@ -40,8 +40,7 @@ Copy `.env.example` to `.env` (gitignored) to override defaults:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DIVVY_BIND_ADDRESS` | `127.0.0.1` | Host interface published by Compose. Keep `127.0.0.1` unless fronting divvy with an authenticated TLS reverse proxy. |
-| `DIVVY_PORT` | `8765` | Host port mapped to the container. |
-| `DIVVY_INTERNAL_PORT` | `8765` | Port the UI server listens on inside the container (kept in sync with the healthcheck). |
+| `DIVVY_PORT` | `8765` | Host port mapped to container port `8765`. |
 | `DIVVY_IMAGE` | `divvy:local` | Local image tag built by Compose. |
 | `TZ` | `Australia/Melbourne` | Container timezone for logs and timestamps. |
 
@@ -49,7 +48,7 @@ Copy `.env.example` to `.env` (gitignored) to override defaults:
 
 - Direct host runs (`python3 -m divvy_ui`) still enforce `127.0.0.1` / `localhost`
   binding by default.
-- Inside the container, `docker-compose.yml` sets `DIVVY_HOST=0.0.0.0` and
+- Inside the container, `compose.yml` sets `DIVVY_HOST=0.0.0.0` and
   `DIVVY_ALLOW_NON_LOCAL=1` only so Docker port forwarding can reach the server,
   while publishing strictly on host `127.0.0.1:${DIVVY_PORT}` by default.
 - The container runs as non-root user `divvy` (`10001:10001`), with a read-only
@@ -73,7 +72,7 @@ API keys.
 
 ## Persistent volume (`/data`)
 
-`docker-compose.yml` mounts the named volume `divvy_data` at `/data` (owned by
+`compose.yml` mounts the named volume `divvy_data` at `/data` (owned by
 UID/GID `10001`). Store private working files there — such as `trades.csv`,
 `loss-carryforward.json`, `income.csv`, `parcel-picks.csv`, or exported parcel
 reports.
@@ -95,7 +94,7 @@ docker compose exec divvy ls -la /data
 
 ## Healthcheck
 
-Both `Dockerfile` and `docker-compose.yml` run `python -m divvy_ui.healthcheck`,
+Both `Dockerfile` and `compose.yml` run `python -m divvy_ui.healthcheck`,
 which requests `http://127.0.0.1:${DIVVY_PORT}/api/health` inside the container:
 
 - Returns HTTP `200` with `{"ok": true, "bind": "non-local", "data_dir_ready": true, ...}`
@@ -117,15 +116,19 @@ or `gpg`) before copying to off-host storage.
 
 ### 1. Identify the volume name
 
+Because `compose.yml` sets top-level `name: divvy`, the default Compose volume
+name is `divvy_divvy_data` (or `<project>_divvy_data` when overriding with
+`docker compose -p <project>`):
+
 ```sh
 VOLUME_NAME="$(docker volume ls -q \
   --filter label=com.docker.compose.volume=divvy_data \
-  --filter label=com.docker.compose.project="$(basename "$PWD")")"
+  --filter label=com.docker.compose.project=divvy)"
 echo "$VOLUME_NAME"
 ```
 
-If you ran Compose with `-p <project>`, replace `$(basename "$PWD")` with
-`<project>` (the volume name is `<project>_divvy_data`).
+If you ran Compose with `-p <project>`, replace `divvy` with `<project>` (the
+volume name is `<project>_divvy_data`).
 
 ### 2. Back up the persistent volume
 

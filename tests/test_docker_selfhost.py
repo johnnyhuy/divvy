@@ -136,15 +136,22 @@ class SelfHostConfigTests(unittest.TestCase):
             self.assertIn(entry, dockerignore)
 
     def test_compose_defaults_to_localhost_and_persistent_volume(self):
-        compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertIn("${DIVVY_BIND_ADDRESS:-127.0.0.1}:${DIVVY_PORT:-8765}:", compose)
-        self.assertIn("divvy_data:/data", compose)
+        self.assertFalse((ROOT / "docker-compose.yml").exists())
+        compose = (ROOT / "compose.yml").read_text(encoding="utf-8")
+        self.assertNotIn("version:", compose)
+        self.assertIn("name: divvy", compose)
+        self.assertIn("host_ip: ${DIVVY_BIND_ADDRESS:-127.0.0.1}", compose)
+        self.assertIn('published: "${DIVVY_PORT:-8765}"', compose)
+        self.assertIn("target: 8765", compose)
+        self.assertIn("source: divvy_data", compose)
+        self.assertIn("target: /data", compose)
         self.assertIn("read_only: true", compose)
         self.assertIn("no-new-privileges:true", compose)
         self.assertIn("ALL", compose)
         self.assertIn("divvy_ui.healthcheck", compose)
+        self.assertIn("start_interval:", compose)
         self.assertIn("required: false", compose)
-        self.assertIn("DIVVY_DATA_DIR: \"/data\"", compose)
+        self.assertIn('DIVVY_DATA_DIR: "/data"', compose)
 
     def test_env_example_and_gitignore_secret_boundaries(self):
         env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
