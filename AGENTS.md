@@ -1,6 +1,6 @@
 # Divvy
 
-- Work clean-room. Follow ROADMAP.md and .gitignore. Use only synthetic fixtures.
+- Work clean-room. Follow .gitignore. Use only synthetic fixtures.
   Never commit real trades, broker exports or credentials.
 - Use Decimal and round each parcel gain to cents with ROUND_HALF_UP before
   aggregation. Preserve the exact FY2025/26 totals in tests/fy2026_totals.json.
