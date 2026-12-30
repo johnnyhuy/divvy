@@ -33,12 +33,15 @@ DEFAULT_PORT = 8765
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 TRUTHY_VALUES = {"1", "true", "yes", "on"}
 ALLOWED_STATIC = {
+    **{f"/{name}": name for name in ("manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png")},
     "/": "index.html",
     "/index.html": "index.html",
     "/static/app.js": "app.js",
     "/static/styles.css": "styles.css",
 }
 CONTENT_TYPES = {
+    ".webmanifest": "application/manifest+json",
+    ".png": "image/png",
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -195,6 +198,16 @@ class LocalUiHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/demo":
                 report = report_from_csv_text(demo_csv_text())
+                # Keep the closed v1 response separate from UI-specific details.
+                report["core"] = {
+                    "version": 1,
+                    "fy": report["fy"],
+                    "warnings": report["warnings"],
+                    "eofy": {
+                        key: report["eofy"][key]
+                        for key in ("label_18h", "label_18a", "label_18v")
+                    },
+                }
                 report["source"] = {
                     "kind": "synthetic-demo",
                     "label": "SYNTHETIC DEMO DATA — not real trades",

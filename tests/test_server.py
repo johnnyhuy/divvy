@@ -46,6 +46,19 @@ class LocalServerTests(unittest.TestCase):
         except HTTPError as exc:
             return exc.code, json.loads(exc.read().decode("utf-8"))
 
+    def test_installable_shell(self):
+        _, headers, body = self._get("/manifest.webmanifest")
+        self.assertEqual(headers.get_content_type(), "application/manifest+json")
+        manifest = json.loads(body)
+        self.assertEqual(manifest["start_url"], "/")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual({i["sizes"] for i in manifest["icons"]}, {"192x192", "512x512"})
+        for icon in manifest["icons"]:
+            _, headers, data = self._get(icon["src"])
+            self.assertEqual(headers.get_content_type(), "image/png")
+            self.assertEqual(int.from_bytes(data[16:20], "big"), int(icon["sizes"].split("x")[0]))
+        self.assertEqual(self._get("/sw.js")[1].get_content_type(), "application/javascript")
+
     def test_server_refuses_non_localhost_bind(self):
         with self.assertRaises(ValueError):
             make_server("0.0.0.0", 0)
