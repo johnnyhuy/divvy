@@ -2,169 +2,342 @@
 <html lang="en-AU">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>divvy — local UI</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fbf8f4">
+  <title>divvy</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/components.css">
+  <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <header class="top">
-    <div>
-      <p class="eyebrow">Local only · 127.0.0.1</p>
-      <h1>divvy</h1>
-      <p class="lede">Holdings and EOFY capital gains, calculated by the existing CGT engine on this machine.</p>
-    </div>
-    <p class="privacy">CSV files are read in this browser and sent only to the local server. Nothing is uploaded to an external service.</p>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header id="topbar" class="topbar">
+    <button type="button" id="drawer-open" class="icon-button" data-icon="menu" aria-label="Open menu" aria-controls="rail" aria-expanded="false"></button>
+    <span id="topbar-title" class="topbar-title">Today</span>
+    <button type="button" class="icon-button add-trigger" data-icon="plus" aria-label="Add task"></button>
   </header>
 
-  <main>
-    <section class="panel" aria-labelledby="import-heading">
-      <h2 id="import-heading">Import trades</h2>
-      <p>Use the documented trades CSV columns. Try the labelled synthetic demo if you do not want to load a private file.</p>
-      <div class="import-row">
-        <label class="file-label">
-          Choose CSV
-          <input id="csv-file" type="file" accept=".csv,text/csv">
-        </label>
-        <button type="button" id="load-demo">Load synthetic demo</button>
-        <button type="button" id="clear-data" class="ghost">Clear</button>
-      </div>
-      <p id="source-label" class="source-label">No trades loaded.</p>
-      <div class="controls">
-        <label>Financial year ending 30 June
-          <input id="fy" type="number" min="1986" max="2100" value="2026">
-        </label>
-        <label>Prior-year losses (AUD)
-          <input id="prior-losses" type="text" inputmode="decimal" value="0">
-        </label>
-        <label>CGT discount
-          <input id="discount" type="text" inputmode="decimal" value="0.5">
-        </label>
-        <button type="button" id="recalculate">Recalculate</button>
-      </div>
-    </section>
+  <div id="reminder-stack" class="reminder-stack" role="region" aria-label="Reminders" aria-live="assertive"></div>
 
-    <section id="status" class="status" hidden></section>
+  <div class="app">
+    <nav id="rail" class="rail" aria-label="Main">
+      <div class="rail-head">
+        <span class="brand">divvy</span>
+        <button type="button" id="rail-toggle" class="icon-button" data-icon="panel" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar (M)"></button>
+        <button type="button" id="drawer-close" class="icon-button" data-icon="close" aria-label="Close menu"></button>
+      </div>
 
-    <nav class="tabs" aria-label="Views">
-      <button type="button" class="tab active" data-view="holdings">Holdings</button>
-      <button type="button" class="tab" data-view="cgt">CGT summary</button>
-      <button type="button" class="tab" data-view="historical">Historical cost</button>
-      <button type="button" class="tab" data-view="eofy">EOFY 18A / 18H / 18V</button>
+      <ul class="nav-list">
+        <li><button type="button" class="nav nav-add add-trigger" title="Add task (Q)"><span data-icon="add"></span><span class="nav-label">Add task</span><kbd>Q</kbd></button></li>
+        <li><button type="button" id="search-open" class="nav" title="Search"><span data-icon="search"></span><span class="nav-label">Search</span><kbd id="search-kbd">Ctrl K</kbd></button></li>
+        <li><a class="nav" href="#/inbox" title="Inbox"><span data-icon="inbox"></span><span class="nav-label">Inbox</span><span class="count" data-count="inbox"></span></a></li>
+        <li><a class="nav" href="#/today" title="Today"><span data-icon="today"></span><span class="nav-label">Today</span><span class="count" data-count="today"></span></a></li>
+        <li><a class="nav" href="#/upcoming" title="Upcoming"><span data-icon="upcoming"></span><span class="nav-label">Upcoming</span><span class="count" data-count="upcoming"></span></a></li>
+      </ul>
+
+      <h2 class="rail-heading" id="projects-heading">Projects</h2>
+      <ul class="nav-list" id="project-list" aria-labelledby="projects-heading"></ul>
+
+      <h2 class="rail-heading" id="portfolio-heading">Portfolio</h2>
+      <ul class="nav-list" aria-labelledby="portfolio-heading">
+        <li><a class="nav" href="#/holdings" data-view="holdings" title="Holdings"><span data-icon="holdings"></span><span class="nav-label">Holdings</span><span class="count" data-count="holdings"></span></a></li>
+        <li><a class="nav" href="#/cgt" data-view="cgt" title="CGT summary"><span data-icon="cgt"></span><span class="nav-label">CGT summary</span><span class="count" data-count="cgt"></span></a></li>
+        <li><a class="nav" href="#/historical" data-view="historical" title="Historical cost"><span data-icon="historical"></span><span class="nav-label">Historical cost</span></a></li>
+        <li><a class="nav" href="#/eofy" data-view="eofy" title="EOFY labels"><span data-icon="eofy"></span><span class="nav-label">EOFY labels</span></a></li>
+      </ul>
+
+      <ul class="nav-list rail-foot">
+        <li><button type="button" id="settings-open" class="nav" title="Settings"><span data-icon="settings"></span><span class="nav-label">Settings</span></button></li>
+        <li><button type="button" id="help-open" class="nav" title="Keyboard shortcuts"><span data-icon="keyboard"></span><span class="nav-label">Shortcuts</span><kbd>?</kbd></button></li>
+      </ul>
     </nav>
+    <div id="scrim" class="scrim" hidden></div>
 
-    <section id="view-holdings" class="panel view">
-      <h2>Holdings</h2>
-      <div id="holdings-empty" class="empty">Import a CSV or load the synthetic demo to see open parcels.</div>
-      <div id="holdings-body" hidden>
-        <table>
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Market</th>
-              <th>Name</th>
-              <th class="num">Quantity</th>
-              <th class="num">Cost base</th>
-              <th class="num">Parcels</th>
-            </tr>
-          </thead>
-          <tbody id="holdings-rows"></tbody>
-        </table>
-      </div>
-    </section>
+    <main id="main" tabindex="-1">
+      <div class="page" id="page">
+        <header class="page-head">
+          <h1 id="view-title">Today</h1>
+          <p id="view-sub" class="view-sub"></p>
+        </header>
 
-    <section id="view-cgt" class="panel view" hidden>
-      <h2>CGT summary</h2>
-      <div id="cgt-empty" class="empty">No capital gains figures yet. Import trades to calculate a financial year.</div>
-      <div id="cgt-body" hidden>
-        <p id="cgt-period" class="period"></p>
-        <dl class="figures" id="cgt-figures"></dl>
-        <h3>By holding</h3>
-        <div id="cgt-by-holding-empty" class="empty" hidden>No disposals in this financial year.</div>
-        <table id="cgt-by-holding-table">
-          <thead>
-            <tr>
-              <th>Holding</th>
-              <th class="num">Short-term</th>
-              <th class="num">Long-term</th>
-              <th class="num">Losses</th>
-            </tr>
-          </thead>
-          <tbody id="cgt-by-holding-rows"></tbody>
-        </table>
-        <h3>Parcel disposals</h3>
-        <table id="cgt-disposals-table">
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Bought</th>
-              <th>Sold</th>
-              <th class="num">Qty</th>
-              <th class="num">Cost base</th>
-              <th class="num">Proceeds</th>
-              <th class="num">Gain / loss</th>
-              <th>Term</th>
-            </tr>
-          </thead>
-          <tbody id="cgt-disposal-rows"></tbody>
-        </table>
-      </div>
-    </section>
+        <p id="storage-banner" class="status warn" role="alert" hidden></p>
 
-    <section id="view-historical" class="panel view" hidden>
-      <h2>Historical cost reconciliation</h2>
-      <p>Opening and closing AUD cost bases for the selected financial year, not market values. Net additions and adjustments combine purchases and cost-base changes. Supply complete trade history and reconcile corporate actions before relying on this report.</p>
-      <div id="historical-empty" class="empty">Load trades and select a financial year.</div>
-      <div id="historical-body" hidden>
-        <p id="historical-period" class="period"></p>
-        <dl class="figures" id="historical-figures"></dl>
-        <button type="button" id="historical-download">Download CSV</button>
-        <p class="note">The download remains local. Keep the export outside the repository.</p>
-        <table>
-          <thead><tr>
-            <th>Holding</th>
-            <th class="num">Opening qty</th>
-            <th class="num">Opening cost</th>
-            <th class="num">Net additions &amp; adjustments</th>
-            <th class="num">Disposed cost</th>
-            <th class="num">Closing qty</th>
-            <th class="num">Closing cost</th>
-          </tr></thead>
-          <tbody id="historical-rows"></tbody>
-        </table>
-      </div>
-    </section>
+        <section id="task-view" aria-labelledby="view-title"></section>
 
-    <section id="view-eofy" class="panel view" hidden>
-      <h2>EOFY tax return labels</h2>
-      <p>These labels are filled from <code>fy_summary</code>: 18H is total current-year gains, 18A is the net capital gain, 18V is net capital losses carried forward.</p>
-      <div id="eofy-empty" class="empty">Load trades to see 18A, 18H and 18V for the selected year.</div>
-      <div id="eofy-body" hidden>
-        <p id="eofy-period" class="period"></p>
-        <div class="label-grid">
-          <article>
-            <p class="label-code">18H</p>
-            <h3>Total current year capital gains</h3>
-            <p class="label-value" id="label-18h">—</p>
-          </article>
-          <article>
-            <p class="label-code">18A</p>
-            <h3>Net capital gain</h3>
-            <p class="label-value" id="label-18a">—</p>
-          </article>
-          <article>
-            <p class="label-code">18V</p>
-            <h3>Net capital losses carried forward</h3>
-            <p class="label-value" id="label-18v">—</p>
-          </article>
+        <div id="report-area" hidden>
+          <section class="import" aria-label="Import trades">
+            <div class="import-row">
+              <label class="button file-label">
+                <span>Choose CSV</span>
+                <input id="csv-file" type="file" accept=".csv,text/csv" class="visually-hidden">
+              </label>
+              <button type="button" id="load-demo" class="button">Load synthetic demo</button>
+              <button type="button" id="clear-data" class="button quiet">Clear</button>
+              <p id="source-label" class="source-label">No trades loaded.</p>
+            </div>
+            <div class="controls">
+              <label class="field">Financial year ending 30 June
+                <input id="fy" type="number" min="1986" max="2100" value="2026">
+              </label>
+              <label class="field">Prior-year losses (AUD)
+                <input id="prior-losses" type="text" inputmode="decimal" value="0">
+              </label>
+              <label class="field">CGT discount
+                <input id="discount" type="text" inputmode="decimal" value="0.5">
+              </label>
+              <button type="button" id="recalculate" class="button">Recalculate</button>
+            </div>
+            <p class="note">CSV files are read in this browser and sent only to the local server on this computer. They are not saved, so load them again after a reload.</p>
+          </section>
+
+          <section id="status" class="status" role="status" hidden></section>
+
+          <section id="view-holdings" class="view" aria-label="Holdings" hidden>
+            <div id="holdings-empty" class="empty">Import a CSV or load the synthetic demo to see open parcels.</div>
+            <div id="holdings-body" class="table-wrap" tabindex="0" role="region" aria-label="Holdings table" hidden>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Market</th>
+                    <th>Name</th>
+                    <th class="num">Quantity</th>
+                    <th class="num">Cost base</th>
+                    <th class="num">Parcels</th>
+                  </tr>
+                </thead>
+                <tbody id="holdings-rows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="view-cgt" class="view" aria-label="CGT summary" hidden>
+            <div id="cgt-empty" class="empty">No capital gains figures yet. Import trades to calculate a financial year.</div>
+            <div id="cgt-body" hidden>
+              <p id="cgt-period" class="period"></p>
+              <dl class="figures" id="cgt-figures"></dl>
+              <h2>By holding</h2>
+              <div id="cgt-by-holding-empty" class="empty" hidden>No disposals in this financial year.</div>
+              <div class="table-wrap" tabindex="0" role="region" aria-label="Gains by holding">
+                <table id="cgt-by-holding-table">
+                  <thead>
+                    <tr>
+                      <th>Holding</th>
+                      <th class="num">Short-term</th>
+                      <th class="num">Long-term</th>
+                      <th class="num">Losses</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cgt-by-holding-rows"></tbody>
+                </table>
+              </div>
+              <h2>Parcel disposals</h2>
+              <div class="table-wrap" tabindex="0" role="region" aria-label="Parcel disposals">
+                <table id="cgt-disposals-table">
+                  <thead>
+                    <tr>
+                      <th>Code</th>
+                      <th>Bought</th>
+                      <th>Sold</th>
+                      <th class="num">Qty</th>
+                      <th class="num">Cost base</th>
+                      <th class="num">Proceeds</th>
+                      <th class="num">Gain / loss</th>
+                      <th>Term</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cgt-disposal-rows"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section id="view-historical" class="view" aria-label="Historical cost" hidden>
+            <p class="intro">Opening and closing AUD cost bases for the selected financial year, not market values. Net additions and adjustments combine purchases and cost-base changes. Supply complete trade history and reconcile corporate actions before relying on this report.</p>
+            <div id="historical-empty" class="empty">Load trades and select a financial year.</div>
+            <div id="historical-body" hidden>
+              <p id="historical-period" class="period"></p>
+              <dl class="figures" id="historical-figures"></dl>
+              <button type="button" id="historical-download" class="button">Download CSV</button>
+              <p class="note">The download remains local. Keep the export outside the repository.</p>
+              <div class="table-wrap" tabindex="0" role="region" aria-label="Historical cost table">
+                <table>
+                  <thead><tr>
+                    <th>Holding</th>
+                    <th class="num">Opening qty</th>
+                    <th class="num">Opening cost</th>
+                    <th class="num">Net additions &amp; adjustments</th>
+                    <th class="num">Disposed cost</th>
+                    <th class="num">Closing qty</th>
+                    <th class="num">Closing cost</th>
+                  </tr></thead>
+                  <tbody id="historical-rows"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section id="view-eofy" class="view" aria-label="EOFY labels" hidden>
+            <p class="intro">These labels are filled from <code>fy_summary</code>: 18H is total current-year gains, 18A is the net capital gain, 18V is net capital losses carried forward.</p>
+            <div id="eofy-empty" class="empty">Load trades to see 18A, 18H and 18V for the selected year.</div>
+            <div id="eofy-body" hidden>
+              <p id="eofy-period" class="period"></p>
+              <dl class="ledger">
+                <div><dt><span class="label-code">18H</span> Total current year capital gains</dt><dd id="label-18h">—</dd></div>
+                <div><dt><span class="label-code">18A</span> Net capital gain</dt><dd id="label-18a">—</dd></div>
+                <div><dt><span class="label-code">18V</span> Net capital losses carried forward</dt><dd id="label-18v">—</dd></div>
+              </dl>
+              <p class="note">Not tax advice. Distribution gains from AMMA statements are still entered separately, as in the CLI calculator.</p>
+            </div>
+          </section>
         </div>
-        <p class="note">Not tax advice. Distribution gains from AMMA statements are still entered separately, as in the CLI calculator.</p>
       </div>
-    </section>
-  </main>
+    </main>
+  </div>
 
-  <footer>
-    <p>Runs locally. Not tax advice. Synthetic demo data is fictional.</p>
-  </footer>
-  <script src="/static/app.js"></script>
+  <div id="toast-stack" class="toast-stack" role="status" aria-live="polite"></div>
+
+  <dialog id="editor" class="sheet" aria-labelledby="editor-heading">
+    <form id="editor-form" novalidate>
+      <div class="dialog-head">
+        <h2 id="editor-heading">Add task</h2>
+        <button type="button" class="icon-button" data-close data-icon="close" aria-label="Close"></button>
+      </div>
+      <label class="visually-hidden" for="task-title">Task name</label>
+      <input id="task-title" class="title-input" autocomplete="off" maxlength="500" placeholder="Task name">
+      <p id="quick-hint" class="note">Try “Call accountant tomorrow 3pm p1 #Tax !1h”.</p>
+      <ul id="token-chips" class="chips" aria-label="Recognised details" aria-live="polite"></ul>
+      <label class="visually-hidden" for="task-notes">Notes</label>
+      <textarea id="task-notes" rows="3" maxlength="4000" placeholder="Notes"></textarea>
+      <p id="editor-error" class="form-error" role="alert" hidden></p>
+
+      <div class="field-grid">
+        <label class="field">Date <input id="task-date" type="date"></label>
+        <label class="field">Time <input id="task-time" type="time"></label>
+        <label class="field">Priority
+          <select id="task-priority">
+            <option value="1">Priority 1</option>
+            <option value="2">Priority 2</option>
+            <option value="3">Priority 3</option>
+            <option value="4" selected>No priority</option>
+          </select>
+        </label>
+        <label class="field">Project <input id="task-project" list="project-options" maxlength="40" placeholder="Inbox"></label>
+        <label class="field">Reminder
+          <select id="task-reminder">
+            <option value="">Default</option>
+            <option value="none">None</option>
+            <option value="0">At due time</option>
+            <option value="10">10 minutes before</option>
+            <option value="30">30 minutes before</option>
+            <option value="60">1 hour before</option>
+            <option value="1440">1 day before</option>
+          </select>
+        </label>
+      </div>
+      <datalist id="project-options"></datalist>
+
+      <div class="assist">
+        <span class="assist-title">Local AI</span>
+        <button type="button" class="button small" data-assist="rewrite">Rewrite</button>
+        <button type="button" class="button small" data-assist="breakdown">Break into subtasks</button>
+        <button type="button" class="button small quiet" id="assist-setup">Set up</button>
+      </div>
+      <div id="assist-output" class="assist-output" aria-live="polite" hidden></div>
+      <ul id="subtask-list" class="subtasks" aria-label="Subtasks"></ul>
+
+      <div class="dialog-foot">
+        <button type="button" id="task-delete" class="button quiet danger">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="button quiet" data-close>Cancel</button>
+        <button type="submit" id="task-save" class="button primary">Add task</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm" class="modal small" aria-labelledby="confirm-heading">
+    <h2 id="confirm-heading">Discard changes?</h2>
+    <p>Your edits to this task have not been saved.</p>
+    <div class="dialog-foot">
+      <span class="spacer"></span>
+      <button type="button" class="button quiet" data-close autofocus>Keep editing</button>
+      <button type="button" id="confirm-discard" class="button primary">Discard</button>
+    </div>
+  </dialog>
+
+  <dialog id="palette" class="modal palette" aria-label="Search and actions">
+    <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-results" aria-autocomplete="list" aria-label="Search tasks and actions" placeholder="Search tasks or type an action" autocomplete="off">
+    <ul id="palette-results" role="listbox" aria-label="Results"></ul>
+  </dialog>
+
+  <dialog id="help" class="modal" aria-labelledby="help-heading">
+    <div class="dialog-head">
+      <h2 id="help-heading">Keyboard shortcuts</h2>
+      <button type="button" class="icon-button" data-close data-icon="close" aria-label="Close" autofocus></button>
+    </div>
+    <dl class="keys" id="help-keys"></dl>
+  </dialog>
+
+  <dialog id="settings" class="sheet" aria-labelledby="settings-heading">
+    <div class="dialog-head">
+      <h2 id="settings-heading">Settings</h2>
+      <button type="button" class="icon-button" data-close data-icon="close" aria-label="Close"></button>
+    </div>
+
+    <section aria-labelledby="notify-heading">
+      <h3 id="notify-heading">Reminders</h3>
+      <p id="notify-state" role="status"></p>
+      <div class="button-row">
+        <button type="button" id="notify-toggle" class="button primary">Turn on desktop notifications</button>
+        <button type="button" id="notify-test" class="button">Send a test</button>
+      </div>
+      <div class="field-grid">
+        <label class="field">Default reminder for timed tasks
+          <select id="notify-lead">
+            <option value="none">None</option>
+            <option value="0">At due time</option>
+            <option value="10">10 minutes before</option>
+            <option value="30">30 minutes before</option>
+            <option value="60">1 hour before</option>
+            <option value="1440">1 day before</option>
+          </select>
+        </label>
+        <label class="field">Time for date-only reminders <input id="notify-day-time" type="time"></label>
+      </div>
+      <p class="note">Reminders only fire while divvy is open in a browser tab and this computer is awake. Background tabs can be delayed by a minute or more. When you reopen divvy, reminders missed in the last 24 hours appear in the app. Without desktop notifications, reminders show inside divvy.</p>
+    </section>
+
+    <section aria-labelledby="ai-heading">
+      <h3 id="ai-heading">Local AI</h3>
+      <p>Optional. Rewrites a task or suggests subtasks using a model on this computer. Only that task’s name and notes are sent, and only to 127.0.0.1. Trades and reports are never included.</p>
+      <div class="field-grid">
+        <label class="field">App
+          <select id="ai-provider">
+            <option value="ollama">Ollama</option>
+            <option value="lmstudio">LM Studio</option>
+          </select>
+        </label>
+        <label class="field">Port <input id="ai-port" type="number" min="1" max="65535"></label>
+        <label class="field">Model <select id="ai-model"></select></label>
+      </div>
+      <div class="button-row"><button type="button" id="ai-check" class="button">Check connection</button></div>
+      <p id="ai-state" role="status"></p>
+      <details>
+        <summary>How to set it up</summary>
+        <ul>
+          <li>Ollama: install it from ollama.com, run <code>ollama pull llama3.2</code>, and leave Ollama running.</li>
+          <li>LM Studio: download a chat model, then start the local server from the Developer tab. Turn off any remote-device features so the model runs here.</li>
+        </ul>
+      </details>
+    </section>
+
+    <section aria-labelledby="keys-heading">
+      <h3 id="keys-heading">Keyboard</h3>
+      <label class="check-row"><input type="checkbox" id="single-keys"> Single-key shortcuts such as Q, E and G</label>
+      <p class="note">Tasks are saved in this browser for this address. Clearing site data deletes them.</p>
+    </section>
+  </dialog>
 </body>
 </html>

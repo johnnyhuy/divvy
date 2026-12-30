@@ -40,6 +40,21 @@ Losses offset short-term gains first, then long-term gains. The default CGT disc
 
 ### Local UI
 
+The UI has two parts. **Tasks** (Inbox, Today, Upcoming and projects) are a
+personal to-do list kept in this browser's storage for the address you use, so a
+different port or browser starts empty. **Portfolio** holds the holdings, CGT,
+historical cost and EOFY views. Imported trades stay in memory and are not saved.
+
+- Quick add (`Q`) reads dates, times, `p1`–`p3`, `#project` and reminders such as
+  `!30m` from the task name. `Cmd/Ctrl+K` searches, and `?` lists shortcuts.
+- Reminders only fire while the page is open and the computer is awake. Desktop
+  notifications are off until you turn them on in Settings; otherwise reminders
+  show inside the page.
+- Optional local AI can rewrite a task or suggest subtasks. Run
+  [Ollama](https://ollama.com) (`ollama pull llama3.2`) or LM Studio's local
+  server, then choose it in Settings. Only that task's name and notes are sent,
+  to `127.0.0.1`. Ollama's hosted "cloud" models are refused.
+
 The UI binds to `127.0.0.1` only. The browser reads a CSV and posts it to the local server. Files are not uploaded to an external service and are not written into the repo.
 
 ```

@@ -35,7 +35,7 @@ def test_synthetic_demo():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
-                page.goto(f"http://127.0.0.1:{server.server_port}/")
+                page.goto(f"http://127.0.0.1:{server.server_port}/#/holdings")
                 page.get_by_role("button", name="Load synthetic demo").click()
                 for view, selector, content in [
                     ("holdings", "#holdings-rows", "SYNA"),

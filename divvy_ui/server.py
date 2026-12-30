@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from cgt import AmountError, TradeError
+from divvy_ui import ai
 from divvy_ui.csv_import import (
     MAX_CSV_BYTES,
     CsvImportError,
@@ -31,6 +32,24 @@ ALLOWED_STATIC = {
     "/index.html": "index.html",
     "/static/app.js": "app.js",
     "/static/styles.css": "styles.css",
+    "/static/components.css": "components.css",
+    **{
+        f"/static/js/{name}.js": f"js/{name}.js"
+        for name in (
+            "ai",
+            "dom",
+            "editor",
+            "layers",
+            "palette",
+            "quickadd",
+            "reminders",
+            "reports",
+            "settings",
+            "shortcuts",
+            "store",
+            "tasks",
+        )
+    },
 }
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -107,6 +126,32 @@ class LocalUiHandler(BaseHTTPRequestHandler):
     def _send_json(self, status, payload):
         self._send(status, json.dumps(payload), CONTENT_TYPES[".json"])
 
+    def _require_same_origin(self):
+        """Stop other web pages from driving the local model through this server."""
+        port = self.server.server_address[1]
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        content_type = self.headers.get("Content-Type", "").split(";")[0].strip()
+        if (
+            host not in allowed
+            or (origin is not None and origin != f"http://{host}")
+            or content_type != "application/json"
+        ):
+            raise UiRequestError(403, "This request must come from the local divvy page")
+
+    def _handle_ai(self, path):
+        self._require_same_origin()
+        data = self._read_json()
+        try:
+            if path == "/api/ai/status":
+                result = ai.status(data.get("provider"), data.get("port"))
+            else:
+                result = ai.assist(data)
+        except ai.AiError as exc:
+            raise UiRequestError(exc.status, exc.message) from exc
+        self._send_json(200, result)
+
     def _read_json(self):
         length_raw = self.headers.get("Content-Length", "0")
         try:
@@ -180,6 +225,9 @@ class LocalUiHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         try:
+            if parsed.path in ("/api/ai/status", "/api/ai/assist"):
+                self._handle_ai(parsed.path)
+                return
             if parsed.path != "/api/report":
                 raise UiRequestError(404, "Not found")
             data = self._read_json()

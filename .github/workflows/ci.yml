@@ -32,7 +32,10 @@ jobs:
           python -m pip install pytest-cov
           ruff check .
       - run: python tests/test_cgt.py
-      - run: node --check divvy_ui/static/app.js
+      - run: |
+          node --check divvy_ui/static/app.js
+          for module in divvy_ui/static/js/*.js; do node --check "$module"; done
+          node --test tests/js/*.test.mjs
       - name: Run pytest
         env:
           PYTEST_ADDOPTS: ${{ matrix.python == '3.12' && '--cov=cgt --cov=divvy_ui --cov-report=xml --cov-report=html --cov-report=term' || '' }}
@@ -75,7 +78,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev]" playwright
       - run: python -m playwright install --with-deps chromium
-      - run: DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR=ui-smoke-artifacts python -m pytest tests/test_ui_smoke.py
+      - run: DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR=ui-smoke-artifacts python -m pytest tests/test_ui_smoke.py tests/test_ui_tasks.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:

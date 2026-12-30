@@ -2,5 +2,5 @@ include CHANGELOG.md
 include CONTRIBUTING.md
 include ROADMAP.md
 recursive-include tests *.py *.json
-recursive-include divvy_ui *.py *.html *.js *.css
+recursive-include divvy_ui *.py *.html *.js *.css *.json
 recursive-include samples *.csv *.md
