@@ -6,6 +6,8 @@ trades.csv
 parcels*.csv
 local-data/
 loss-carryforward.json
+manual-prices.json
+prices.json
 *-loss-state.json
 uploads/
 .local/

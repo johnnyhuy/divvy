@@ -13,7 +13,7 @@
       <h1>divvy</h1>
       <p class="lede">Holdings and EOFY capital gains, calculated by the existing CGT engine on this machine.</p>
     </div>
-    <p class="privacy">CSV files are read in this browser and sent only to the local server. Nothing is uploaded to an external service.</p>
+    <p class="privacy">CSV files are read in this browser and sent only to the local server. Trades are never uploaded. Online price lookups are off unless you allow them.</p>
   </header>
 
   <main>
@@ -69,6 +69,43 @@
           </thead>
           <tbody id="holdings-rows"></tbody>
         </table>
+
+        <h3>Market value (AUD)</h3>
+        <p class="note">Online lookups send only tickers and currency codes to Yahoo Finance and CoinGecko, which also see your IP address. Manual figures are used first and are never looked up. These values do not change any CGT figure.</p>
+        <div class="controls">
+          <label class="check"><input id="prices-online" type="checkbox"> Allow online price lookups</label>
+          <button type="button" id="prices-update">Update prices</button>
+        </div>
+        <div id="prices-body" hidden>
+          <table>
+            <thead><tr>
+              <th>Holding</th>
+              <th class="num">Price</th>
+              <th>Currency</th>
+              <th class="num">FX per AUD</th>
+              <th class="num">Value (AUD)</th>
+              <th>Source</th>
+            </tr></thead>
+            <tbody id="prices-rows"></tbody>
+          </table>
+          <p id="prices-total" class="total"></p>
+          <p class="note">Price data: Yahoo Finance and <a href="https://www.coingecko.com" rel="noreferrer noopener" target="_blank">CoinGecko</a>.</p>
+        </div>
+        <p id="prices-error" class="status error" hidden></p>
+
+        <h3>Manual override</h3>
+        <p class="note">Saved on this machine. Leave the figure empty and save to remove an override.</p>
+        <form id="override-price-form" class="controls">
+          <label>Holding <select id="override-holding"></select></label>
+          <label>Unit price <input id="override-price" type="text" inputmode="decimal"></label>
+          <label>Price currency <input id="override-price-currency" type="text" maxlength="3" value="AUD"></label>
+          <button type="submit">Save price</button>
+        </form>
+        <form id="override-fx-form" class="controls">
+          <label>Currency <input id="override-fx-currency" type="text" maxlength="3" value="USD"></label>
+          <label>Foreign units per 1 AUD <input id="override-fx-rate" type="text" inputmode="decimal"></label>
+          <button type="submit">Save rate</button>
+        </form>
       </div>
     </section>
 

@@ -42,6 +42,15 @@ Losses offset short-term gains first, then long-term gains. The default CGT disc
 
 The UI binds to `127.0.0.1` only. The browser reads a CSV and posts it to the local server. Files are not uploaded to an external service and are not written into the repo.
 
+#### Market value: prices and FX
+
+Under **Holdings**, **Update prices** values open holdings in AUD. Online lookups are off until you tick **Allow online price lookups**. Shares and FX come from Yahoo Finance's unofficial chart endpoint (ASX, US, LSE, NZX, TSX and HKEX market codes) and crypto from CoinGecko's keyless API. Each request carries one ticker or currency pair and nothing else. The providers still see your IP address, and together the tickers show what you hold.
+
+- Order of preference: manual override, fresh cache (prices 15 minutes, FX 1 hour), live lookup, then an expired cache marked `stale`. A holding with none of these shows `Unknown` and the total is marked partial.
+- FX is foreign units per AUD, as in the trade CSV: `AUD = foreign / rate`. It values current holdings only and never changes a CGT figure.
+- CoinGecko is asked by symbol and answers with its top-ranked coin for it. Use a manual override if that is the wrong coin.
+- The cache is `~/.cache/divvy/prices.json` and overrides are `~/.config/divvy/manual-prices.json` (`XDG_CACHE_HOME` and `XDG_CONFIG_HOME` apply). Both list tickers you hold. Keep them out of git.
+
 ```
 python3 -m divvy_ui
 ```
