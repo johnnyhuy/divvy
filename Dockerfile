@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /build
 
-COPY pyproject.toml README.md CHANGELOG.md CONTRIBUTING.md ROADMAP.md MANIFEST.in ./
+COPY pyproject.toml README.md CHANGELOG.md CONTRIBUTING.md MANIFEST.in ./
 COPY cgt.py income.py ./
 COPY divvy_ui ./divvy_ui
 

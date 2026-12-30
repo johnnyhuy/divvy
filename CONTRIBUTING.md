@@ -50,10 +50,32 @@ proof=$(mktemp -d)
 DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR="$proof" python -m pytest tests/test_ui_smoke.py tests/test_ui_tasks.py
 ```
 
-Keep evidence outside Git. Publish a Markdown report with commands and results
-using `gh pr-artifact publish <pr> report.md --attach "$proof/holdings.png#Synthetic holdings"`.
-Omit the attachment when there is no capture. Verify the published report and
-the Actions JUnit, coverage and synthetic screenshot artifacts.
+## PR evidence
+
+Every PR needs both items below. Capture the synthetic UI for UI changes or
+render a clean docs, CLI or workflow check otherwise. Keep reports and captures
+outside Git. Never host proof on releases or expose private data, credentials
+or personal paths. Fence and redact log excerpts.
+
+1. Attach a visual directly with `gh pr edit <pr> --attach 'proof.png#Description'`.
+   For generated bodies use `gh pr comment <pr> --attach 'proof.png#Description'`.
+2. Record commands and results in Markdown and reference the capture with
+   `![Description](./proof.png)`. Compare the full tested SHA with
+   `gh pr view <pr> --json headRefOid`. Retest if the head changed. From the
+   evidence directory, publish once or edit the existing report after updates.
+
+   ```sh
+   gh pr-artifact publish <pr> report.md --commit <sha> --attach ./proof.png
+   gh pr-artifact edit <pr> <id> --body-file report.md --commit <sha> --attach ./proof.png
+   ```
+
+Check each command's `--help` for attachment support. Even on error, read back
+the body or comment (`gh pr view <pr> --json body,comments`) and report
+(`gh pr-artifact list <pr>` and `gh pr-artifact view <pr> <id>`). Confirm the
+tested commit and each visual loads once per destination. Preserve successful
+links and retry only missing files on the existing post or report.
+
+Verify the Actions JUnit, coverage and synthetic screenshot artifacts.
 Wait for the required **Test and lint** check. Use only squash merges into `main`.
 
 ## Releases
