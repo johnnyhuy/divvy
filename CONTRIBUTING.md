@@ -39,14 +39,15 @@ python tests/test_cgt.py
 python -m pytest
 ```
 
-Also run `ruff check .` and `node --check divvy_ui/static/app.js`. Follow
+Also run `ruff check .`, `node --check divvy_ui/static/app.js` (and each file in
+`divvy_ui/static/js/`) and `node --test tests/js/*.test.mjs`. Follow
 [AGENTS.md](AGENTS.md). For UI changes, install Playwright and capture the demo.
 
 ```bash
 python -m pip install playwright
 python -m playwright install chromium
 proof=$(mktemp -d)
-DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR="$proof" python -m pytest tests/test_ui_smoke.py
+DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR="$proof" python -m pytest tests/test_ui_smoke.py tests/test_ui_tasks.py
 ```
 
 ## PR evidence

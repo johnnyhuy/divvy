@@ -132,7 +132,8 @@ class PortfolioStore:
             Inputs(trades, income, fy, Decimal(losses), Decimal(discount)),
         )
 
-    def save(self, original: Portfolio, inputs: Inputs):
+    def save(self, original: Portfolio, inputs: Inputs, then=None):
+        """``then(db, revision)`` runs in the same transaction as the update."""
         with self._transaction() as db:
             result = db.execute(
                 """UPDATE portfolios SET trades=?, income=?, fy=?,
@@ -142,6 +143,8 @@ class PortfolioStore:
             )
             if not result.rowcount:
                 raise ValueError("Unknown or stale portfolio, reload before saving")
+            if then:
+                then(db, original.revision + 1)
 
     def report(self, key: str):
         return self.load(key).inputs.calculate()

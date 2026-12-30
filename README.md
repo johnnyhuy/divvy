@@ -40,6 +40,41 @@ Losses offset short-term gains first, then long-term gains. The default CGT disc
 
 ### Local UI
 
+The UI has two parts. **Tasks** (Inbox, Today, Upcoming and projects) are a
+personal to-do list kept in this browser's storage for the address you use, so a
+different port or browser starts empty. **Portfolio** holds the holdings, CGT,
+historical cost and EOFY views. Imported trades stay in memory and are not saved,
+unless you opt in to saved portfolios with a private database outside Git:
+
+```sh
+python -m divvy_ui --portfolio-db ~/.local/share/divvy/portfolios.sqlite3
+```
+
+The folder must already exist. Divvy makes the file readable only by your
+account. The database is unencrypted. Create or open a portfolio before
+importing broker CSVs or mapped trade and income workbooks. Review the
+reconciliation and resolve ambiguous rows before committing. Undo is limited
+to the latest eligible import and is blocked by intervening changes.
+
+The review queue, settlement ledger and uploaded performance prices belong
+to the selected portfolio. A cash reversal adds a referenced entry and cannot
+be undone. Calculations use local data and require the server to be running.
+Stop the server before copying the database for backup or restore.
+
+The default Compose service mounts /data but does not pass --portfolio-db.
+It therefore does not persist portfolios across restarts. Use the loopback
+command above for saved portfolios. Keep the service private.
+
+- Quick add (`Q`) reads dates, times, `p1`–`p3`, `#project` and reminders such as
+  `!30m` from the task name. `Cmd/Ctrl+K` searches, and `?` lists shortcuts.
+- Reminders only fire while the page is open and the computer is awake. Desktop
+  notifications are off until you turn them on in Settings; otherwise reminders
+  show inside the page.
+- Optional local AI can rewrite a task or suggest subtasks. Run
+  [Ollama](https://ollama.com) (`ollama pull llama3.2`) or LM Studio's local
+  server, then choose it in Settings. Only that task's name and notes are sent,
+  to `127.0.0.1`. Ollama's hosted "cloud" models are refused.
+
 The UI binds to `127.0.0.1` only. The browser reads a CSV and posts it to the local server. Files are not uploaded to an external service and are not written into the repo.
 
 ```
@@ -123,10 +158,25 @@ one market when matching, and new rows take the label the ledger
 already uses for that code. Split rows are accepted only from a
 `divvy` ledger.
 
+A row is neither booked nor dropped until you answer it in two cases:
+
+- its reference is new but the ledger already holds the same trade. It may
+  be that trade under a second reference scheme, one you entered by hand, or
+  a second execution. Answer `--decide ROW=same` or `--decide ROW=new`.
+- a short integer is followed by exactly three digits, which is how an
+  unquoted `1,250.00` with a missing last field looks. Answer
+  `--decide ROW=separate` or `--decide ROW=reject`.
+
+A row without a reference that matches a held trade is still skipped as a
+duplicate, so give each fill a reference if you can have identical fills.
+Broker presets are built from synthetic samples and are not verified against
+current broker exports: check the preview. Undo reverses only the last
+commit, and only while the ledger is unchanged.
+
 Keep the adjacent `.csv.broker-undo` receipt and `.csv.broker-refs`
 file private. The second records which references are already in the
-ledger, so keep it next to the ledger: without it an identical fill in
-a later statement looks like the one already held.
+ledger, so keep it next to the ledger: without it every matching row has to
+be answered again.
 
 ## CSV input
 
@@ -210,3 +260,64 @@ Neither reduces income. Supply eligible amounts from your records. The report
 does not assess [franking eligibility](https://www.ato.gov.au/TH_myTaxDividends),
 apply the [FITO limit](https://www.ato.gov.au/individuals-and-families/income-deductions-offsets-and-records/tax-offsets/tax-offsets-a-m/claiming-a-foreign-income-tax-offset),
 calculate deductions or determine whole-return taxable income.
+
+### Portfolio analysis
+
+Open Holdings and load the synthetic demo to try a cost allocation chart and
+holding history. Supply a separate CSV with columns
+`market,code,sector,country,group,price_aud` to classify open holdings.
+Only the first two columns are required. Missing prices leave the complete
+market value unavailable. The selection resets when you change ledgers.
+The default demo can reload offline after the service worker installs.
+Only the application shell and bundled synthetic data are cached.
+
+Reports separates financial-year sales and realised gains from current
+open positions. Compare saved costs adds independently calculated open costs
+across owners without combining parcel histories, taxes or income.
+Online quote refresh is manual. Symbols and currency pairs can go to Yahoo
+Finance or CoinGecko. Results are indicative and cached on the server.
+
+### Local CLI tools
+
+- Preview an IBKR Flex export with
+  `python -m divvy_ui.ibkr preview ledger.csv flex.xml`. Review before using
+  `commit` in place of `preview`. Use `undo ledger.csv` to reverse that import.
+- The CGT engine supports corporate actions including AMIT and DRP through
+  the CLI. The browser trade validator supports Buy, Sell, Split and Adjustment.
+- Run `cgt-export samples/demo-trades.synthetic.csv summary.pdf --fy 2026`
+  or choose a .csv destination. See `cgt-export --help` for disposal simulations.
+  Keep exports and import receipts private and outside the repository.
+
+### Optional analysis data
+
+In Reports, choose Local analysis inputs after loading trades. Each JSON
+section is optional. Supply decimal strings, ISO dates, index levels adjusted
+for external flows, and same-date local values with currency units per AUD.
+A single level of fund weights is accepted. The snapshot is independent of
+the holding details CSV. Calendar amounts are AUD estimates. For example:
+
+```json
+{
+  "levels": {"2025-07-01": "100", "2025-12-31": "92"},
+  "holdings": {"FUND": ["100", "AUD"], "STOCK": ["60", "USD"]},
+  "fx": {"USD": "0.60"},
+  "weights": {"FUND": {"STOCK": "0.25", "OTHER": "0.75"}},
+  "calendar": {
+    "as_of": "2026-06-30", "through": "2026-09-30",
+    "dividends": [{"code": "FUND", "units": "60", "amount_per_unit": "0.45",
+                   "ex_date": "2026-07-10", "pay_date": "2026-07-24"}]
+  }
+}
+```
+
+Add a `market` object using the [performance format](docs/performance.md)
+and optional `income` events for FY and January-June returns. Supply prices
+and FX for both windows. The demo uses separate illustrative historical
+quotes and snapshot prices. Download realised CGT CSV or PDF from CGT summary
+after calculating the selected year. Review warnings before exporting.
+
+The optional `register` array uses the income CSV field names in `income.py`.
+For example, add `"register": [{"code":"FUND","kind":"dividend","pay_date":"2026-06-01","franked":"45","franking_credit":"19.29"}]`.
+This analysis register is separate from the saved income shown in EOFY.
+Unrealised CGT applies supplied 30 June prices to a hypothetical disposal of
+the parcels open at that date. It excludes actual sales from the scenario totals.

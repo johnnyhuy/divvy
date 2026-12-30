@@ -181,7 +181,10 @@ def test_identical_fill_from_a_later_statement_is_added_once(tmp_path):
     first = CS_HEADER + confirmation(1)
     second = CS_HEADER + confirmation(2)
     dest = commit_text(tmp_path, first)
-    commit_text(tmp_path, second)
+    # A new reference on the same terms may be another scheme for one fill.
+    with pytest.raises(ValueError, match="ambiguous"):
+        commit_text(tmp_path, second)
+    commit_text(tmp_path, second, decisions={2: "new"})
     assert len(load_trades(str(dest))) == 2
     committed = dest.read_bytes()
     commit_text(tmp_path, first)
@@ -190,7 +193,7 @@ def test_identical_fill_from_a_later_statement_is_added_once(tmp_path):
     # Undo forgets the second reference, so the same statement can be applied again.
     run("undo", dest)
     assert len(load_trades(str(dest))) == 1
-    commit_text(tmp_path, second)
+    commit_text(tmp_path, second, decisions={2: "new"})
     assert dest.read_bytes() == committed
 
 
@@ -266,7 +269,7 @@ def test_divvy_blank_brokerage_is_missing_not_zero(tmp_path):
 def test_blank_and_unit_aud_fx_are_the_same_trade(tmp_path, fx):
     ledger = DIVVY_HEADER + f"SYNA,ASX,,2025-07-03,Buy,10,15.00,AUD,2.00,AUD,{fx}\n"
     dest = write_source(tmp_path, "trades.csv", ledger)
-    commit_text(tmp_path, CS_HEADER + confirmation(1))
+    commit_text(tmp_path, CS_HEADER + confirmation(1), decisions={2: "same"})
     commit_text(tmp_path, ledger)
     assert dest.read_text() == ledger
 
@@ -299,3 +302,52 @@ def test_divvy_split_rows_import_once(tmp_path):
 def test_broker_split_row_is_refused(tmp_path):
     text = SELFWEALTH.replace("Transfer In", "Split")
     assert_refused(tmp_path, text, "row 4: Split rows are not supported")
+
+
+# Issue #44: shifted values and conflicting trade references.
+
+PLAIN = "date,code,type,qty,price,brokerage,reference\n"
+
+
+def import_rows(tmp_path, rows, header=PLAIN, **kwargs):
+    source = write_source(tmp_path, "rows.csv", header + rows)
+    run("commit", tmp_path / "trades.csv", source, **kwargs)
+    return load_trades(str(tmp_path / "trades.csv"))
+
+
+def test_shifted_thousands_separator_is_not_imported_silently(tmp_path):
+    # "1,250.00" unquoted with the fee left off keeps the column count.
+    header = "date,code,type,qty,price,brokerage\n"
+    with pytest.raises(ValueError, match="thousands separator"):
+        import_rows(tmp_path, "2025-07-02,SYNA,Buy,10,1,250.00\n", header)
+    assert not (tmp_path / "trades.csv").exists()
+    (trade,) = import_rows(
+        tmp_path, "2025-07-02,SYNA,Buy,10,1,250.00\n", header, decisions={2: "separate"}
+    )
+    assert (trade["price"], trade["brokerage"]) == (Decimal(1), Decimal("250.00"))
+
+
+@pytest.mark.parametrize("first", ["REF-A", ""])
+def test_unrecorded_reference_matching_a_held_trade_needs_a_decision(tmp_path, first):
+    # Two reference schemes for one execution, or a fill first entered by hand.
+    import_rows(tmp_path, f"2025-07-02,SYNA,Buy,10,5.00,1.00,{first}\n")
+    before = (tmp_path / "trades.csv").read_bytes()
+    other = "2025-07-02,SYNA,Buy,10,5.00,1.00,CONF-9\n"
+    with pytest.raises(ValueError, match="same|new"):
+        import_rows(tmp_path, other)
+    assert (tmp_path / "trades.csv").read_bytes() == before
+    assert len(import_rows(tmp_path, other, decisions={2: "same"})) == 1
+    # The answer is remembered, alone or beside the first reference.
+    assert len(import_rows(tmp_path, other)) == 1
+    if first:
+        both = f"2025-07-02,SYNA,Buy,10,5.00,1.00,{first}\n" + other
+        assert len(import_rows(tmp_path, both)) == 1
+    assert (tmp_path / "trades.csv").read_bytes() == before
+
+
+def test_a_confirmed_separate_fill_is_booked_once(tmp_path):
+    import_rows(tmp_path, "2025-07-02,SYNA,Buy,10,5.00,1.00,REF-A\n")
+    second = "2025-07-02,SYNA,Buy,10,5.00,1.00,REF-B\n"
+    assert len(import_rows(tmp_path, second, decisions={2: "new"})) == 2
+    assert len(import_rows(tmp_path, second)) == 2
+    run("undo", tmp_path / "trades.csv")

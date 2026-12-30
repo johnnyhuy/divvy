@@ -32,3 +32,9 @@ build/
 *.stake-undo
 *.broker-undo
 *.broker-refs
+*.sharesight-undo
+
+# Local quote caches and IBKR rollback records
+prices.json
+manual-prices.json
+*.csv.ibkr-undo

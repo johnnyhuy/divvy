@@ -67,9 +67,9 @@ class LocalServerTests(unittest.TestCase):
         status, headers, body = self._get("/")
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("Content-Type"))
-        self.assertIn(b">divvy</h1>", body)
+        self.assertIn(b">divvy</span>", body)
         self.assertIn(b"local server", body)
-        status, _, js = self._get("/static/app.js")
+        status, _, js = self._get("/static/js/reports.js")
         self.assertEqual(status, 200)
         self.assertIn(b"/api/report", js)
         status, _, css = self._get("/static/styles.css")
@@ -136,6 +136,29 @@ class LocalServerTests(unittest.TestCase):
         self.assertIn("Oversell SYNA", payload["error"])
         self.assertIn("sold 2", payload["error"])
         self.assertIn("held 1", payload["error"])
+
+    def test_optional_inputs_stay_separate_from_realised_tax(self):
+        data = {
+            "csv": HEADER + "SYN,ASX,Synthetic,2024-03-01,Buy,10,10,AUD,0,AUD,1\n",
+            "analysis": {
+                "holdings": {"SYN": ["60", "USD"]},
+                "fx": {"USD": "0.60"},
+                "register": [{"code": "SYN", "kind": "dividend",
+                              "pay_date": "2026-01-01", "unfranked": "12.345"}],
+            },
+        }
+        status, result = self._post_report(data)
+        self.assertEqual(status, 200)
+        analysis = result["analysis"]
+        self.assertFalse(analysis["demo"])
+        self.assertEqual(analysis["currencies"][0]["aud"], "$100.00")
+        self.assertEqual(analysis["taxable"]["taxable_income"], "$12.35")
+        self.assertIn("Supply", analysis["sale"]["message"])
+        data["details_csv"] = "market,code,price_aud\nASX,SYN,15\n"
+        status, priced = self._post_report(data)
+        self.assertEqual(status, 200)
+        self.assertEqual(priced["analysis"]["sale"]["net"], "$25.00")
+        self.assertEqual(priced["eofy"], result["eofy"])
 
     def test_unknown_path_is_404(self):
         with self.assertRaises(HTTPError) as ctx:

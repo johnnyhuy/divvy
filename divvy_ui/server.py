@@ -17,12 +17,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from cgt import AmountError, TradeError
+import cgt_export
+from cgt import DEFAULT_METHOD, AmountError, TradeError, fy_summary, money, run
+from divvy_ui import ai, portfolio_routes, workflows
+from divvy_ui.analysis_inputs import analyse, hypothetical_sale
 from divvy_ui.csv_import import (
     MAX_CSV_BYTES,
     CsvImportError,
     load_trades_from_csv_text,
 )
+from divvy_ui.portfolio import load_holding_details
+from divvy_ui.portfolios import PortfolioStore
+from divvy_ui.prices import PriceError, PriceService
 from divvy_ui.report import build_report
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +44,32 @@ ALLOWED_STATIC = {
     "/index.html": "index.html",
     "/static/app.js": "app.js",
     "/static/styles.css": "styles.css",
+    "/static/components.css": "components.css",
+    **{
+        f"/static/js/{name}.js": f"js/{name}.js"
+        for name in (
+            "analysis",
+            "ai",
+            "dom",
+            "cash",
+            "import",
+            "performance",
+            "portfolios",
+            "reviewqueue",
+            "ui",
+            "workspace",
+            "editor",
+            "layers",
+            "palette",
+            "quickadd",
+            "reminders",
+            "reports",
+            "settings",
+            "shortcuts",
+            "store",
+            "tasks",
+        )
+    },
 }
 CONTENT_TYPES = {
     ".webmanifest": "application/manifest+json",
@@ -79,9 +111,57 @@ def _parse_decimal_field(raw, name, default):
         raise UiRequestError(400, f"{name} must be a number") from exc
 
 
-def report_from_csv_text(csv_text, fy=2026, prior_losses=Decimal(0), discount=Decimal("0.5")):
+DEMO_DETAILS = (
+    "market,code,sector,country,group,price_aud\n"
+    "ASX,SYNA,Diversified,Australia,Core,15\n"
+    "ASX,SYNB,Financials,Australia,Income,16\n"
+    "NASDAQ,SYNC,Technology,United States,Growth,100\n"
+    "CRYPTO,SYND,Digital assets,,Growth,70000\n"
+)
+MAX_PRICE_HOLDINGS = 500
+
+def _price_holdings(raw):
+    if not isinstance(raw, list) or len(raw) > MAX_PRICE_HOLDINGS:
+        raise UiRequestError(
+            400, f"holdings must be a list of up to {MAX_PRICE_HOLDINGS} entries"
+        )
+    holdings = []
+    for item in raw:
+        if not isinstance(item, dict) or not all(
+            isinstance(item.get(key), str) and item[key].strip()
+            for key in ("code", "market", "qty")
+        ):
+            raise UiRequestError(400, "each holding needs code, market and qty text")
+        qty = _parse_decimal_field(item["qty"], "qty", Decimal(0))
+        if not qty.is_finite() or not 0 <= qty <= Decimal("1e15"):
+            raise UiRequestError(400, "qty is outside the supported range")
+        holdings.append(
+            {"code": item["code"].strip(), "market": item["market"].strip(), "qty": str(qty)}
+        )
+    return holdings
+
+
+def report_from_csv_text(
+    csv_text,
+    fy=2026,
+    prior_losses=Decimal(0),
+    discount=Decimal("0.5"),
+    details_text=None,
+    analysis=None,
+):
     trades = load_trades_from_csv_text(csv_text)
-    return build_report(trades, fy, prior_losses, discount)
+    details = None if details_text is None else load_holding_details(details_text)
+    report = build_report(trades, fy, prior_losses, discount, details)
+    try:
+        report["analysis"] = analyse(
+            trades, fy, {} if analysis is None else analysis,
+            demo=analysis is None and details_text == DEMO_DETAILS and fy == 2026
+            and csv_text == demo_csv_text(),
+        )
+        report["analysis"]["sale"] = hypothetical_sale(trades, fy, details, prior_losses, discount)
+    except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError, IndexError) as exc:
+        raise UiRequestError(400, f"Check analysis inputs: {exc}") from exc
+    return report
 
 
 def demo_csv_text():
@@ -96,6 +176,18 @@ def _env_bool(name, default=False):
     if raw is None or raw.strip() == "":
         return default
     return raw.strip().lower() in TRUTHY_VALUES
+
+
+def _private_database(path):
+    """Saved portfolios hold financial data: owner access only, never through a symlink."""
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(descriptor, 0o600)
+    finally:
+        os.close(descriptor)
+    return PortfolioStore(path)
 
 
 def _check_data_dir(data_dir):
@@ -136,14 +228,61 @@ class LocalUiHandler(BaseHTTPRequestHandler):
     def _send_json(self, status, payload):
         self._send(status, json.dumps(payload), CONTENT_TYPES[".json"])
 
-    def _read_json(self):
+    def _require_same_origin(self):
+        """Stop other web pages from driving the local model through this server."""
+        port = self.server.server_address[1]
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        content_type = self.headers.get("Content-Type", "").split(";")[0].strip()
+        if (
+            host not in allowed
+            or (origin is not None and origin != f"http://{host}")
+            or content_type != "application/json"
+        ):
+            raise UiRequestError(403, "This request must come from the local divvy page")
+
+    def _handle_ai(self, path):
+        self._require_same_origin()
+        data = self._read_json()
+        try:
+            if path == "/api/ai/status":
+                result = ai.status(data.get("provider"), data.get("port"))
+            else:
+                result = ai.assist(data)
+        except ai.AiError as exc:
+            raise UiRequestError(exc.status, exc.message) from exc
+        self._send_json(200, result)
+
+    def _handle_portfolios(self):
+        self._require_same_origin()
+        try:
+            result = portfolio_routes.handle(self.server.portfolios, self._read_json())
+        except portfolio_routes.PortfolioError as exc:
+            raise UiRequestError(exc.status, exc.message) from exc
+        except CsvImportError:
+            raise
+        except ValueError as exc:
+            raise UiRequestError(400, str(exc)) from exc
+        self._send_json(200, result)
+
+    def _handle_workspace(self):
+        self._require_same_origin()
+        data = self._read_json(workflows.MAX_BODY_BYTES)
+        try:
+            result = workflows.handle(self.server.portfolios, data)
+        except workflows.WorkflowError as exc:
+            raise UiRequestError(exc.status, exc.message, exc.errors) from exc
+        self._send_json(200, result)
+
+    def _read_json(self, limit=MAX_CSV_BYTES + 4096):
         length_raw = self.headers.get("Content-Length", "0")
         try:
             length = int(length_raw)
         except ValueError as exc:
             raise UiRequestError(400, "Invalid Content-Length") from exc
-        if length < 0 or length > MAX_CSV_BYTES + 4096:
-            raise UiRequestError(413, "Request body is too large for a local CSV import")
+        if length < 0 or length > limit:
+            raise UiRequestError(413, "Request body is too large for a local import")
         raw = self.rfile.read(length) if length else b""
         if not raw:
             raise UiRequestError(400, "Request body is empty")
@@ -197,7 +336,7 @@ class LocalUiHandler(BaseHTTPRequestHandler):
                 )
                 return
             if path == "/api/demo":
-                report = report_from_csv_text(demo_csv_text())
+                report = report_from_csv_text(demo_csv_text(), details_text=DEMO_DETAILS)
                 # Keep the closed v1 response separate from UI-specific details.
                 report["core"] = {
                     "version": 1,
@@ -220,17 +359,71 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             self._send_json(exc.status, {"ok": False, "error": exc.message, "errors": exc.errors})
         except CsvImportError as exc:
             self._send_json(400, {"ok": False, "error": exc.message, "errors": exc.errors})
-        except (AmountError, TradeError) as exc:
+        except (AmountError, TradeError, PriceError) as exc:
             self._send_json(400, {"ok": False, "error": str(exc), "errors": []})
         except Exception as exc:  # noqa: BLE001 - local server must return JSON, not crash
             self._send_json(500, {"ok": False, "error": f"Local server error: {exc}", "errors": []})
 
+    def _require_same_origin_json(self):
+        """Refuse posts another website could make the browser send.
+
+        A cross-site JSON content type needs a preflight this server never
+        grants; the Host check stops DNS rebinding.
+        """
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            raise UiRequestError(403, "Requests must be addressed to localhost")
+        if self.headers.get_content_type() != "application/json":
+            raise UiRequestError(415, "Content-Type must be application/json")
+
+    def _post_prices(self, path):
+        self._require_same_origin_json()
+        data = self._read_json()
+        service = self.server.price_service
+        if path == "/api/prices":
+            result = service.value(
+                _price_holdings(data.get("holdings")),
+                online=data.get("online") is True,
+            )
+            for row in result["rows"]:
+                value = row["value_aud"]
+                row["value_aud_display"] = (
+                    None if value is None else money(Decimal(value))
+                )
+            result["total_aud_display"] = money(Decimal(result["total_aud"]))
+            self._send_json(200, {"ok": True, **result})
+            return
+        if data.get("kind") == "price":
+            service.set_price(
+                data.get("market"), data.get("code"),
+                data.get("price"), data.get("currency") or "AUD",
+            )
+        elif data.get("kind") == "fx":
+            service.set_fx(data.get("currency"), data.get("rate"))
+        else:
+            raise UiRequestError(400, "kind must be 'price' or 'fx'")
+        self._send_json(200, {"ok": True})
+
     def do_POST(self):
         parsed = urlparse(self.path)
         try:
-            if parsed.path != "/api/report":
+            if parsed.path in ("/api/prices", "/api/prices/override"):
+                return self._post_prices(parsed.path)
+            if parsed.path in ("/api/ai/status", "/api/ai/assist"):
+                self._handle_ai(parsed.path)
+                return
+            if parsed.path == "/api/portfolios":
+                self._handle_portfolios()
+                return
+            if parsed.path == "/api/workspace":
+                self._handle_workspace()
+                return
+            exporting = parsed.path in ("/api/export.csv", "/api/export.pdf")
+            if exporting:
+                self._require_same_origin()
+            elif parsed.path != "/api/report":
                 raise UiRequestError(404, "Not found")
-            data = self._read_json()
+            data = self._read_json(limit=2 * MAX_CSV_BYTES + 4096)
             csv_text = data.get("csv")
             if not isinstance(csv_text, str):
                 raise UiRequestError(400, "JSON field 'csv' must be the CSV text")
@@ -239,7 +432,22 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             discount = _parse_decimal_field(data.get("discount"), "discount", Decimal("0.5"))
             if discount < 0 or discount > 1:
                 raise UiRequestError(400, "discount must be between 0 and 1")
-            report = report_from_csv_text(csv_text, fy, prior_losses, discount)
+            if exporting:
+                sales, _, warnings = run(load_trades_from_csv_text(csv_text))
+                if warnings:
+                    raise UiRequestError(400, "; ".join(warnings))
+                summary = fy_summary(sales, fy, prior_losses, discount)
+                pdf = parsed.path.endswith(".pdf")
+                writer = cgt_export.write_pdf if pdf else cgt_export.write_csv
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / ("report.pdf" if pdf else "report.csv")
+                    writer(path, f"Realised CGT / FY{fy}", summary,
+                           cgt_export.rows(summary, DEFAULT_METHOD))
+                    self._send(200, path.read_bytes(), "application/pdf" if pdf else "text/csv")
+                return
+            report = report_from_csv_text(csv_text, fy, prior_losses, discount,
+                DEMO_DETAILS if data.get("demo_details") is True and csv_text == demo_csv_text()
+                else data.get("details_csv"), data.get("analysis"))
             report["source"] = {
                 "kind": "local-csv",
                 "label": "Imported locally in this browser session",
@@ -249,10 +457,15 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             self._send_json(exc.status, {"ok": False, "error": exc.message, "errors": exc.errors})
         except CsvImportError as exc:
             self._send_json(400, {"ok": False, "error": exc.message, "errors": exc.errors})
-        except (AmountError, TradeError) as exc:
+        except (AmountError, TradeError, PriceError) as exc:
             self._send_json(400, {"ok": False, "error": str(exc), "errors": []})
         except Exception as exc:  # noqa: BLE001 - local server must return JSON, not crash
             self._send_json(500, {"ok": False, "error": f"Local server error: {exc}", "errors": []})
+
+
+class LocalUiServer(ThreadingHTTPServer):
+    # Chromium opens parallel connections for the module graph and PWA install.
+    request_queue_size = 64
 
 
 def make_server(
@@ -261,12 +474,17 @@ def make_server(
     *,
     allow_non_local=False,
     data_dir=None,
+    portfolio_db=None,
+    price_service=None,
 ):
     if not allow_non_local and host not in LOCAL_HOSTS:
         raise ValueError("The UI server binds to localhost only")
-    httpd = ThreadingHTTPServer((host, port), LocalUiHandler)
+    portfolios = _private_database(Path(portfolio_db)) if portfolio_db else None
+    httpd = LocalUiServer((host, port), LocalUiHandler)
+    httpd.price_service = price_service or PriceService()
     httpd.bind_host = host
     httpd.data_dir = Path(data_dir) if data_dir else None
+    httpd.portfolios = portfolios
     return httpd
 
 
@@ -290,6 +508,11 @@ def parse_args(argv=None):
         default=default_data_dir,
         help="Optional persistent data directory checked by /api/health",
     )
+    parser.add_argument(
+        "--portfolio-db",
+        default=os.environ.get("DIVVY_PORTFOLIO_DB") or None,
+        help="Opt in to saved portfolios in this private database file (keep it outside Git)",
+    )
     args = parser.parse_args(argv)
     try:
         args.port = int(args.port)
@@ -311,6 +534,7 @@ def main(argv=None):
         args.port,
         allow_non_local=args.allow_non_local,
         data_dir=args.data_dir,
+        portfolio_db=args.portfolio_db,
     )
 
     def _handle_sigterm(_signum, _frame):
