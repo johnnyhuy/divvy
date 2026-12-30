@@ -147,6 +147,7 @@ def test_quick_add_views_and_reload(page):
     expect(page.locator("#editor")).to_be_hidden()
     page.keyboard.press("g")
     page.keyboard.press("i")
+    expect(page.get_by_role("heading", name="Inbox", level=1)).to_be_visible()
     add(page, "Sort papers")
     add(page, "Book dentist tomorrow")
     page.reload()
@@ -404,7 +405,7 @@ def test_financial_views_import_and_export(page, tmp_path):
     local = tmp_path / "synthetic.csv"
     local.write_text(DEMO.read_text(encoding="utf-8"), encoding="utf-8")
     page.locator("#csv-file").set_input_files(local)
-    expect(page.locator("#holdings-rows tr")).to_have_count(4)
+    expect(page.locator("#holdings-rows tr:not(.parcels)")).to_have_count(4)
     expect(page.locator('[data-count="holdings"]')).to_have_text("4")
     page.get_by_role("link", name="EOFY labels").click()
     expect(page.locator("#label-18h")).to_have_text("$258.31")
@@ -456,7 +457,7 @@ def test_mobile_drawer_sheets_and_layout(make_page):
         page.goto(page.url.split("#")[0] + f"#/{view}")
         if view == "holdings":
             page.locator("#load-demo").click()
-            expect(page.locator("#holdings-rows tr")).to_have_count(4)
+            expect(page.locator("#holdings-rows tr:not(.parcels)")).to_have_count(4)
         overflow = page.evaluate("document.documentElement.scrollWidth - innerWidth")
         assert overflow <= 0, f"{view} scrolls sideways by {overflow}px"
         shot(page, f"mobile-{view}")

@@ -36,7 +36,8 @@ def _plain(value):
 
 
 def _display(value):
-    return money(_dec(value) if not isinstance(value, Decimal) else value)
+    # Match the preview screens: the sign goes before the currency symbol.
+    return money(_dec(value)).replace("$-", "-$")
 
 
 def _names_by_holding(trades):
@@ -167,8 +168,12 @@ def build_report(trades, fy, prior_losses=Decimal(0), discount=Decimal("0.5")):
     summary = fy_summary(disposals, fy, prior_losses, discount)
     holdings = holdings_from_parcels(parcels, trades)
     eofy = eofy_from_summary(summary)
+    cost_total = sum((Decimal(h["cost_base"]) for h in holdings), Decimal(0))
     return {
         "fy": fy,
+        "holdings_cost_total": _plain(cost_total),
+        "holdings_cost_total_display": _display(cost_total),
+        "parcel_total": sum(h["parcel_count"] for h in holdings),
         "prior_losses": _plain(prior_losses),
         "discount": _plain(discount),
         "trade_count": len(trades),

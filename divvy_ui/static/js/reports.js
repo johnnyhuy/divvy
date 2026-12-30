@@ -1,9 +1,13 @@
 // Trade import and the financial views. Figures come from the server's CGT engine;
 // trades stay in memory and are never written to browser storage.
+import { $, h } from "./dom.js";
+import { toast } from "./layers.js";
+
 const state = {
   csvText: "",
   report: null,
   sourceKind: "",
+  sourceName: "",
 };
 
 const els = {
@@ -18,12 +22,14 @@ const els = {
   status: document.getElementById("status"),
 };
 
+const PREFIX = { error: "Error: ", warn: "Check: " };
+
 function showStatus(kind, message, errors) {
   els.status.hidden = false;
   els.status.className = "status " + kind;
   els.status.replaceChildren();
   const p = document.createElement("p");
-  p.textContent = message;
+  p.textContent = (PREFIX[kind] || "") + message;
   els.status.appendChild(p);
   if (errors && errors.length) {
     const list = document.createElement("ul");
@@ -41,6 +47,26 @@ function showStatus(kind, message, errors) {
 function clearStatus() {
   els.status.hidden = true;
   els.status.replaceChildren();
+}
+
+function labelCells() {
+  document.querySelectorAll("#report-area table.stack").forEach((table) => {
+    const names = [...table.tHead.rows[0].cells].map((th) => th.textContent.trim());
+    [...table.tBodies[0].rows]
+      .filter((row) => !row.classList.contains("parcels"))
+      .forEach((row) => [...row.cells].forEach((td, i) => (td.dataset.label = names[i])));
+  });
+}
+
+/** Portfolio, period and currency shared by every financial screen. */
+export function reportContext() {
+  const fy = state.report ? state.report.fy : Number(els.fy.value) || 2026;
+  const names = { demo: "Synthetic demo", file: state.sourceName };
+  return [
+    ["Portfolio", state.report ? names[state.sourceKind] || "Imported trades" : "No trades loaded"],
+    ["Period", `FY${fy}, 1 Jul ${fy - 1} to 30 Jun ${fy}`],
+    ["Currency", "AUD"],
+  ];
 }
 
 export function setView(name) {
@@ -81,17 +107,56 @@ function fillHoldings(report) {
   }
   empty.hidden = true;
   body.hidden = false;
-  report.holdings.forEach((holding) => {
-    const tr = document.createElement("tr");
-    tr.append(
-      cell(holding.code),
-      cell(holding.market),
-      cell(holding.name),
-      cell(holding.qty, true),
-      cell(holding.cost_base_display, true),
-      cell(String(holding.parcel_count), true)
+  const figures = document.getElementById("holdings-figures");
+  figures.replaceChildren();
+  addFigure(figures, "Total cost base (AUD)", report.holdings_cost_total_display);
+  addFigure(figures, "Open holdings", String(report.holding_count));
+  addFigure(figures, "Open parcels", String(report.parcel_total));
+  report.holdings.forEach((holding, index) => {
+    const id = `parcels-${index}`;
+    const detail = h(
+      "tr",
+      { class: "parcels", id, hidden: true },
+      h(
+        "td",
+        { colspan: "6" },
+        h(
+          "ul",
+          { "aria-label": `Parcels for ${holding.code}` },
+          ...holding.parcels.map((p) =>
+            h("li", {}, h("span", {}, `Acquired ${p.acquired}`), h("span", {}, `Quantity ${p.qty}`), h("span", { class: "num" }, `Cost base ${p.cost_base_display}`)),
+          ),
+        ),
+      ),
     );
-    rows.appendChild(tr);
+    const toggle = h(
+      "button",
+      {
+        type: "button",
+        class: "drill",
+        "aria-expanded": "false",
+        "aria-controls": id,
+        "aria-label": `${holding.code}, show parcels`,
+        onclick: () => {
+          detail.hidden = !detail.hidden;
+          toggle.setAttribute("aria-expanded", String(!detail.hidden));
+        },
+      },
+      holding.code,
+    );
+    rows.append(
+      h(
+        "tr",
+        {},
+        h("td", {}, toggle),
+        cell(holding.market),
+        cell(holding.name),
+        cell(holding.qty, true),
+        cell(holding.cost_base_display, true),
+        cell(String(holding.parcel_count), true),
+      ),
+      detail,
+    );
   });
 }
 
@@ -128,7 +193,7 @@ function fillCgt(report) {
   body.hidden = false;
   const eofy = report.eofy;
   document.getElementById("cgt-period").textContent =
-    "FY" + eofy.fy + " (" + eofy.period_start + " to " + eofy.period_end + "), FIFO.";
+    "Parcels are matched first in, first out.";
   addFigure(figures, "Short-term gains", eofy.short_display);
   addFigure(figures, "Long-term gains", eofy.long_display);
   addFigure(figures, "Total gains (18H)", eofy.label_18h_display);
@@ -184,8 +249,6 @@ function fillEofy(report) {
   empty.hidden = true;
   body.hidden = false;
   const eofy = report.eofy;
-  document.getElementById("eofy-period").textContent =
-    "FY" + eofy.fy + " (" + eofy.period_start + " to " + eofy.period_end + ").";
   document.getElementById("label-18h").textContent = eofy.label_18h_display;
   document.getElementById("label-18a").textContent = eofy.label_18a_display;
   document.getElementById("label-18v").textContent = eofy.label_18v_display;
@@ -251,11 +314,12 @@ export const onReport = (listener) => listeners.add(listener);
 
 function render(report) {
   state.report = report;
-  listeners.forEach((listener) => listener(report));
   fillHoldings(report);
   fillCgt(report);
   fillEofy(report);
   fillHistorical(report);
+  labelCells();
+  listeners.forEach((listener) => listener(report));
 }
 
 async function postReport(csvText) {
@@ -283,6 +347,11 @@ async function calculateCurrent() {
     showStatus("warn", "Choose a CSV or load the synthetic demo first.");
     return;
   }
+  const controls = [els.recalc, els.loadDemo, els.clearData, els.file];
+  controls.forEach((control) => (control.disabled = true));
+  $("#retry").hidden = true;
+  $("#report-area").setAttribute("aria-busy", "true");
+  showStatus("busy", "Calculating…");
   try {
     const report = await postReport(state.csvText);
     render(report);
@@ -307,6 +376,10 @@ async function calculateCurrent() {
   } catch (err) {
     render(null);
     showStatus("error", err.message, err.errors);
+    $("#retry").hidden = false;
+  } finally {
+    controls.forEach((control) => (control.disabled = false));
+    $("#report-area").setAttribute("aria-busy", "false");
   }
 }
 
@@ -316,6 +389,7 @@ els.file.addEventListener("change", async () => {
   state.csvText = await file.text();
   state.sourceKind = "file";
   els.source.textContent = "Local file: " + file.name;
+  state.sourceName = file.name;
   await calculateCurrent();
 });
 
@@ -332,7 +406,21 @@ els.loadDemo.addEventListener("click", async () => {
   }
 });
 
+$("#retry").addEventListener("click", calculateCurrent);
+
 els.clearData.addEventListener("click", () => {
+  if (state.csvText) {
+    const before = { csvText: state.csvText, sourceKind: state.sourceKind, sourceName: state.sourceName };
+    const label = els.source.textContent;
+    toast("Trades cleared", {
+      undo: () => {
+        Object.assign(state, before);
+        els.source.textContent = label;
+        calculateCurrent();
+      },
+    });
+  }
+  $("#retry").hidden = true;
   state.csvText = "";
   state.sourceKind = "";
   els.file.value = "";

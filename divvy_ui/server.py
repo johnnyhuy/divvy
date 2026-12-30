@@ -38,6 +38,8 @@ ALLOWED_STATIC = {
         for name in (
             "ai",
             "dom",
+            "money",
+            "previews",
             "editor",
             "layers",
             "palette",
