@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.1](https://github.com/johnnyhuy/divvy/compare/v0.1.0...v0.1.1) (2026-12-30)
+
+
+### Features
+
+* add annualised performance and currency contribution engine ([#41](https://github.com/johnnyhuy/divvy/issues/41)) ([df77584](https://github.com/johnnyhuy/divvy/commit/df775841c72f805b16b5f5ac21c629147ba499ff))
+* add CommSec, SelfWealth, Pearler and generic CSV import ([#29](https://github.com/johnnyhuy/divvy/issues/29)) ([b05adf5](https://github.com/johnnyhuy/divvy/commit/b05adf5e3b76eb83d5e1bc1f18132a6d6f2ab724)), refs [#13](https://github.com/johnnyhuy/divvy/issues/13) [#33](https://github.com/johnnyhuy/divvy/issues/33)
+* add Docker Compose self-hosting with persistent volume and healthcheck ([#32](https://github.com/johnnyhuy/divvy/issues/32)) ([da4afb0](https://github.com/johnnyhuy/divvy/commit/da4afb058c917518c47f24919ee8e48d85b3b9c9))
+* add installable Web/PWA shell with offline synthetic demo ([#26](https://github.com/johnnyhuy/divvy/issues/26)) ([d4d1a86](https://github.com/johnnyhuy/divvy/commit/d4d1a86113e8008586c312a0c75432c5363891fe))
+* isolate local portfolios and tax inputs by owner ([#40](https://github.com/johnnyhuy/divvy/issues/40)) ([4b7dcce](https://github.com/johnnyhuy/divvy/commit/4b7dcce483d292ce847a701deaa62cfb9f53c358))
+
+
+### Documentation
+
+* require direct PR visuals and a report for the tested commit ([#47](https://github.com/johnnyhuy/divvy/issues/47)) ([d278ffb](https://github.com/johnnyhuy/divvy/commit/d278ffb830785fc93162dc0a2a598b56b274a992))
+* require direct PR visuals and a tested commit report ([d278ffb](https://github.com/johnnyhuy/divvy/commit/d278ffb830785fc93162dc0a2a598b56b274a992))
+
 ## [Unreleased]
 
 ### Changed
