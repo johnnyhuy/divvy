@@ -19,9 +19,10 @@ dev = [
 
 [project.scripts]
 cgt = "cgt:main"
+divvy-cash = "cash:main"
 
 [tool.setuptools]
-py-modules = ["cgt", "income"]
+py-modules = ["cgt", "income", "cash"]
 packages = ["divvy_ui"]
 
 [tool.setuptools.package-data]
