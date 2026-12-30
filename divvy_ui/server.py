@@ -17,8 +17,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from cgt import AmountError, TradeError, money
+import cgt_export
+from cgt import DEFAULT_METHOD, AmountError, TradeError, fy_summary, money, run
 from divvy_ui import ai, portfolio_routes, workflows
+from divvy_ui.analysis_inputs import analyse
 from divvy_ui.csv_import import (
     MAX_CSV_BYTES,
     CsvImportError,
@@ -145,10 +147,20 @@ def report_from_csv_text(
     prior_losses=Decimal(0),
     discount=Decimal("0.5"),
     details_text=None,
+    analysis=None,
 ):
     trades = load_trades_from_csv_text(csv_text)
     details = None if details_text is None else load_holding_details(details_text)
-    return build_report(trades, fy, prior_losses, discount, details)
+    report = build_report(trades, fy, prior_losses, discount, details)
+    try:
+        report["analysis"] = analyse(
+            trades, fy, {} if analysis is None else analysis,
+            demo=analysis is None and details_text == DEMO_DETAILS and fy == 2026
+            and csv_text == demo_csv_text(),
+        )
+    except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError, IndexError) as exc:
+        raise UiRequestError(400, f"Check analysis inputs: {exc}") from exc
+    return report
 
 
 def demo_csv_text():
@@ -405,7 +417,10 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             if parsed.path == "/api/workspace":
                 self._handle_workspace()
                 return
-            if parsed.path != "/api/report":
+            exporting = parsed.path in ("/api/export.csv", "/api/export.pdf")
+            if exporting:
+                self._require_same_origin()
+            elif parsed.path != "/api/report":
                 raise UiRequestError(404, "Not found")
             data = self._read_json(limit=2 * MAX_CSV_BYTES + 4096)
             csv_text = data.get("csv")
@@ -416,9 +431,22 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             discount = _parse_decimal_field(data.get("discount"), "discount", Decimal("0.5"))
             if discount < 0 or discount > 1:
                 raise UiRequestError(400, "discount must be between 0 and 1")
+            if exporting:
+                sales, _, warnings = run(load_trades_from_csv_text(csv_text))
+                if warnings:
+                    raise UiRequestError(400, "; ".join(warnings))
+                summary = fy_summary(sales, fy, prior_losses, discount)
+                pdf = parsed.path.endswith(".pdf")
+                writer = cgt_export.write_pdf if pdf else cgt_export.write_csv
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / ("report.pdf" if pdf else "report.csv")
+                    writer(path, f"Realised CGT / FY{fy}", summary,
+                           cgt_export.rows(summary, DEFAULT_METHOD))
+                    self._send(200, path.read_bytes(), "application/pdf" if pdf else "text/csv")
+                return
             report = report_from_csv_text(csv_text, fy, prior_losses, discount,
                 DEMO_DETAILS if data.get("demo_details") is True and csv_text == demo_csv_text()
-                else data.get("details_csv"))
+                else data.get("details_csv"), data.get("analysis"))
             report["source"] = {
                 "kind": "local-csv",
                 "label": "Imported locally in this browser session",

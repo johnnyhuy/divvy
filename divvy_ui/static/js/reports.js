@@ -13,6 +13,7 @@ const state = {
 };
 
 const els = {
+  analysis: $("#analysis-input"),
   details: $("#holding-details"),
   file: document.getElementById("csv-file"),
   loadDemo: document.getElementById("load-demo"),
@@ -177,6 +178,26 @@ function addFigure(list, label, value) {
   dd.textContent = value;
   wrap.append(dt, dd);
   list.appendChild(wrap);
+}
+
+for (const control of document.querySelectorAll("[data-export]")) {
+  control.onclick = async () => {
+    const {fy, prior_losses, discount} = state.report;
+    const format = control.dataset.export;
+    try {
+      if (!state.csvText) throw new Error("Reconnect to export the synthetic demo.");
+      const response = await fetch("/api/export."+format, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({csv:state.csvText, fy, prior_losses, discount})
+      });
+      if (!response.ok) throw new Error((await response.json()).error);
+      const url = URL.createObjectURL(await response.blob());
+      h("a", {href:url, download:"divvy-FY"+fy+"."+format}).click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (error) {
+      showStatus("error", error.message);
+    }
+  };
 }
 
 function fillCgt(report) {
@@ -366,6 +387,7 @@ async function postReport(csvText) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       csv: csvText,
+      analysis: els.analysis.files.length ? JSON.parse(await els.analysis.files[0].text()) : undefined,
       demo_details: demo && !details,
       details_csv: details ? await details.text() : undefined,
       fy: els.fy.value,
@@ -423,6 +445,12 @@ async function calculateCurrent() {
   }
 }
 
+els.analysis.addEventListener("change", calculateCurrent);
+$("#reset-analysis").onclick = () => {
+  els.analysis.value = "";
+  if (state.csvText) calculateCurrent();
+};
+
 els.details.addEventListener("change", calculateCurrent);
 $("#remove-details").onclick = () => {
   els.details.value = "";
@@ -432,6 +460,7 @@ $("#remove-details").onclick = () => {
 els.file.addEventListener("change", async () => {
   const file = els.file.files && els.file.files[0];
   if (!file) return;
+  els.analysis.value = "";
   els.details.value = "";
   state.csvText = await file.text();
   state.sourceKind = "file";
@@ -446,6 +475,7 @@ els.loadDemo.addEventListener("click", async () => {
       if (state.portfolio) throw new Error("Return online before replacing saved inputs.");
       state.csvText = "";
       state.sourceKind = "demo";
+      els.analysis.value = "";
       els.details.value = "";
       els.fy.value = "2026";
       els.priorLosses.value = "0";
@@ -457,6 +487,7 @@ els.loadDemo.addEventListener("click", async () => {
     }
     const response = await fetch("/api/demo.csv");
     if (!response.ok) throw new Error("Could not read the synthetic demo CSV");
+    els.analysis.value = "";
     els.details.value = "";
     state.csvText = await response.text();
     state.sourceKind = "demo";
@@ -485,6 +516,7 @@ els.clearData.addEventListener("click", () => {
   state.csvText = "";
   state.sourceKind = "";
   els.file.value = "";
+  els.analysis.value = "";
   els.details.value = "";
   els.source.textContent = "No trades loaded.";
   clearStatus();
@@ -513,6 +545,7 @@ export async function showPortfolio(portfolio) {
   state.sourceKind = "portfolio";
   state.sourceName = portfolio.owner;
   els.file.value = "";
+  els.analysis.value = "";
   els.details.value = "";
   els.fy.value = portfolio.fy;
   els.priorLosses.value = portfolio.prior_losses;

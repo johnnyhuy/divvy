@@ -118,6 +118,12 @@
               <a href="#/transactions">Transactions</a><a href="#/historical">Historical cost</a>
               <a href="#/cgt">Tax summary</a><a href="#/eofy">EOFY and income</a>
             </nav>
+            <details>
+              <summary>Local analysis inputs</summary>
+              <p class="note">Optional JSON for market history, index levels, fund weights or scheduled payments. See README for the format. Separate from saved tax records.</p>
+              <input id="analysis-input" aria-label="Analysis JSON" type="file" accept=".json">
+              <button class="button" id="reset-analysis">Remove inputs</button>
+            </details>
             <div id="breakdown"></div>
             <h2>All saved portfolios</h2>
             <p class="note">Analysis only. Each owner’s open parcels are calculated separately. Unsaved changes are excluded.</p>
@@ -157,6 +163,8 @@
           <section id="view-cgt" class="view" aria-label="CGT summary" hidden>
             <div id="cgt-empty" class="empty">No capital gains figures yet. Import trades to calculate a financial year.</div>
             <div id="cgt-body" hidden>
+              <button class="button" data-export="csv">Download CSV</button>
+              <button class="button" data-export="pdf">Download PDF</button>
               <p id="cgt-period" class="period"></p>
               <dl class="figures" id="cgt-figures"></dl>
               <h2>By holding</h2>

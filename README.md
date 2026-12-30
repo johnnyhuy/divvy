@@ -287,3 +287,31 @@ Finance or CoinGecko. Results are indicative and cached on the server.
 - Run `cgt-export samples/demo-trades.synthetic.csv summary.pdf --fy 2026`
   or choose a .csv destination. See `cgt-export --help` for disposal simulations.
   Keep exports and import receipts private and outside the repository.
+
+### Optional analysis data
+
+In Reports, choose Local analysis inputs after loading trades. Each JSON
+section is optional. Supply decimal strings, ISO dates, index levels adjusted
+for external flows, and same-date local values with currency units per AUD.
+A single level of fund weights is accepted. The snapshot is independent of
+the holding details CSV. Calendar amounts are AUD estimates. For example:
+
+```json
+{
+  "levels": {"2025-07-01": "100", "2025-12-31": "92"},
+  "holdings": {"FUND": ["100", "AUD"], "STOCK": ["60", "USD"]},
+  "fx": {"USD": "0.60"},
+  "weights": {"FUND": {"STOCK": "0.25", "OTHER": "0.75"}},
+  "calendar": {
+    "as_of": "2026-06-30", "through": "2026-09-30",
+    "dividends": [{"code": "FUND", "units": "60", "amount_per_unit": "0.45",
+                   "ex_date": "2026-07-10", "pay_date": "2026-07-24"}]
+  }
+}
+```
+
+Add a `market` object using the [performance format](docs/performance.md)
+and optional `income` events for FY and January-June returns. Supply prices
+and FX for both windows. The demo uses separate illustrative historical
+quotes and snapshot prices. Download realised CGT CSV or PDF from CGT summary
+after calculating the selected year. Review warnings before exporting.

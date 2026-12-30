@@ -93,6 +93,30 @@ export function renderAnalysis(report) {
     contributions.replaceChildren(list(contribution[filter.value], {name:"Group", realised_display:"FY realised", unrealised_display:"Open gain"}));
   });
   filter.dispatchEvent(new Event("change"));
-  breakdown.replaceChildren(heading("Contribution · FY"+report.fy), filter, contributions,
-    heading("Sales · FY"+report.fy), list(sold.rows, {name:"Holding",status:"Position",qty_sold:"Sold",proceeds_display:"Proceeds",gain_display:"Gain"}));
+  const a = report.analysis;
+  const calendar = a.calendar;
+  const payments = {market:"Market", code:"Holding", pay_date:"Payment", amount:"AUD"};
+  const reports = {
+    "Contribution": () => [filter, contributions],
+    "Sold holdings": () => [list(sold.rows, {name:"Holding",status:"Position",qty_sold:"Sold",proceeds_display:"Proceeds",gain_display:"Gain"})],
+    "Allocation": () => [list(allocation.market, {name:"Market",cost_percent:"Cost %",value_percent:"Value %"})],
+    "Unrealised gains": () => [list(values.rows, {name:"Holding",cost_base_display:"Cost",market_value_display:"Value",unrealised_display:"Open gain"})],
+    "Period returns": () => a.returns && [list(a.returns, {period:"Period", closing_value_aud_display:"Closing AUD",total_return_pct_display:"Return",capital_return_pct_display:"Capital",income_return_pct_display:"Income"})],
+    "Currency gains": () => a.returns && [list(a.returns, {period:"Period",currency_gain_aud_display:"Currency AUD",currency_return_pct_display:"Contribution"})],
+    "Drawdown": () => a.drawdown && [list([a.drawdown], {max_drawdown:"Worst",current_drawdown:"Current",peak_date:"Peak",trough_date:"Trough",recovery_date:"Recovery"})],
+    "Fund exposure": () => a.exposure && [list(Object.entries(a.exposure).map(([name,row]) => ({name,value:row.value,via:Object.keys(row.sources).join(", "),overlap:row.overlap ? "Yes":"No"})), {name:"Asset",value:"AUD",via:"Held via",overlap:"Overlap"})],
+    "Income payments": () => a.income && [list(a.income, {code:"Holding",date:"Paid",amount:"Amount",currency:"Currency"})],
+    "Future income": () => calendar && [note("Estimated AUD "+calendar.forecast.total+" through "+calendar.through),list(calendar.forecast.payments,payments)],
+    "Calendar": () => calendar && [list(calendar.events, {date:"Date",code:"Holding",kind:"Event",event_type:"Details"})],
+    "Reconciliation": () => calendar && [note(calendar.matches.length+" matched receipts · Outstanding payments"),list(calendar.suggestions,payments)],
+  };
+  const output = h("div", {"aria-live":"polite"});
+  const controls = h("div", {class:"report-links"});
+  function show(name) {
+    for (const control of controls.children) control.setAttribute("aria-pressed", String(control.textContent === name));
+    output.replaceChildren(heading(name), ...(reports[name]() || [note("Supply local analysis inputs to run this report.")]));
+  }
+  for (const name of Object.keys(reports)) controls.append(button(name, () => show(name)));
+  breakdown.replaceChildren(controls, note(a.demo ? "Synthetic FY2026 · Returns use a separate historical price series. Forecasts and index levels are illustrative." : "Open holdings use supplied prices. Returns use historical prices."), output);
+  show("Contribution");
 }

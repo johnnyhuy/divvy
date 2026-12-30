@@ -54,7 +54,26 @@ def test_synthetic_demo():
                 page.get_by_label("Group by", exact=True).select_option("sector")
                 expect(page.locator(".weights")).to_contain_text("Financials")
                 page.locator('[data-view="explore"]').click()
-                expect(page.locator("#breakdown")).to_contain_text("Partially sold")
+                for name, expected in [
+                    ("Contribution", "146.00"), ("Sold holdings", "Partially sold"),
+                    ("Allocation", "2.91"), ("Unrealised gains", "294.00"),
+                    ("Period returns", "23.46%"), ("Currency gains", "Jan-Jun 2026"),
+                    ("Drawdown", "-8.00%"), ("Fund exposure", "SYNX"),
+                    ("Income payments", "45.00"), ("Future income", "27.00"),
+                    ("Calendar", "Meeting"), ("Reconciliation", "SYNA"),
+                ]:
+                    page.locator("#breakdown").get_by_role("button", name=name, exact=True).click()
+                    expect(page.locator("#breakdown [aria-live]")).to_contain_text(expected)
+                for route in ("holdings", "performance", "transactions", "historical", "eofy", "cgt"):
+                    page.locator(f'.report-links a[href="#/{route}"]').click()
+                    target = "#workspace-view" if route == "performance" else "#view-" + route
+                    expect(page.locator(target)).to_be_visible()
+                    if route != "cgt":
+                        page.locator('[data-view="explore"]').click()
+                for extension, expected in (("pdf", b"%PDF"), ("csv", b"131.31")):
+                    with page.expect_download() as download:
+                        page.locator(f'[data-export="{extension}"]').click()
+                    assert expected in download.value.path().read_bytes()
                 page.locator('[data-view="transactions"]').click()
                 page.locator("#view-transactions select").first.select_option("FY2026")
                 expect(page.locator("#view-transactions")).not_to_contain_text("2024-03-01")

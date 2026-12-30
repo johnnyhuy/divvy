@@ -258,3 +258,4 @@ input[type="file"] { max-width: 100%; }
   .weights > div { grid-template-columns:1fr 1fr;gap:4px }
   .weights strong { text-align:left }
 }
+.report-links button[aria-pressed="true"] { background:var(--accent);color:white }
