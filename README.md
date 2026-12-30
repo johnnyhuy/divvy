@@ -119,6 +119,40 @@ fills. Conflicting fees or FX block import. Keep the adjacent
 starting state, removing a newly created CSV. It refuses subsequent edits.
 Use a single writer and keep backups for older batches.
 
+## Broker CSV import
+
+File-first import for CommSec confirmations, SelfWealth movements,
+Pearler historical trades, and generic header-mapped CSVs. Preview
+reads without writing. Commit repeats validation and appends new
+trades. Missing brokerage or FX is refused rather than guessed.
+
+```sh
+python -m divvy_ui.broker_csv preview ~/trades.csv ~/confirmations.csv
+python -m divvy_ui.broker_csv commit ~/trades.csv ~/confirmations.csv
+python -m divvy_ui.broker_csv undo ~/trades.csv
+```
+
+`--format` is `auto` by default (`commsec`, `selfwealth`, `pearler`,
+`generic` or `divvy`). Generic files need `--map` with
+`date`, `code`, `type`, `qty`, `price` and `brokerage`. Slash dates
+are day/month/year and need a four-digit year. Buy and sell rows are
+imported; transfers and other cash movements are skipped. Non-AUD rows
+need an FX column or `--fx` (foreign currency per AUD).
+
+The whole batch is refused when a row is ambiguous: a blank buy/sell
+side, a column count that differs from the header, or two identical
+trades that nothing tells apart. Identical fills are kept when each has
+its own confirmation number or reference (or `--map reference=Column`).
+A line repeated exactly is imported once. `US`, `NASDAQ` and `NYSE` are
+one market when matching, and new rows take the label the ledger
+already uses for that code. Split rows are accepted only from a
+`divvy` ledger.
+
+Keep the adjacent `.csv.broker-undo` receipt and `.csv.broker-refs`
+file private. The second records which references are already in the
+ledger, so keep it next to the ledger: without it an identical fill in
+a later statement looks like the one already held.
+
 ## CSV input
 
 ```
