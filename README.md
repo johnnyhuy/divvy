@@ -162,9 +162,9 @@ The FY2026 fixture uses synthetic aggregate disposals. Keep those totals exact.
 
 The installable package name is `divvyau`.
 
-## Roadmap and contributing
+## Contributing
 
-Broker file importers, optional provider connectors, and other planned work live in [ROADMAP.md](ROADMAP.md) and [GitHub issues](https://github.com/johnnyhuy/divvy/issues).
+Broker file importers, optional provider connectors, and other planned work live in [GitHub issues](https://github.com/johnnyhuy/divvy/issues).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, lint, tests and releases.
 
