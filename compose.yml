@@ -1,0 +1,47 @@
+name: divvy
+
+services:
+  divvy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${DIVVY_IMAGE:-divvy:local}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - name: http
+        target: 8765
+        host_ip: ${DIVVY_BIND_ADDRESS:-127.0.0.1}
+        published: "${DIVVY_PORT:-8765}"
+        protocol: tcp
+        app_protocol: http
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DIVVY_HOST: "0.0.0.0"
+      DIVVY_PORT: "8765"
+      DIVVY_ALLOW_NON_LOCAL: "1"
+      DIVVY_DATA_DIR: "/data"
+      TZ: "${TZ:-Australia/Melbourne}"
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - type: volume
+        source: divvy_data
+        target: /data
+    healthcheck:
+      test: ["CMD", "python", "-m", "divvy_ui.healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+
+volumes:
+  divvy_data:
