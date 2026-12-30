@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import signal
 import sys
+import tempfile
+import threading
 from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,6 +31,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 DEMO_CSV = ROOT / "samples" / "demo-trades.synthetic.csv"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+TRUTHY_VALUES = {"1", "true", "yes", "on"}
 ALLOWED_STATIC = {
     "/": "index.html",
     "/index.html": "index.html",
@@ -97,9 +103,29 @@ def report_from_csv_text(csv_text, fy=2026, prior_losses=Decimal(0), discount=De
 
 
 def demo_csv_text():
-    if not DEMO_CSV.is_file():
-        raise UiRequestError(500, "Synthetic demo CSV is missing from samples/")
-    return DEMO_CSV.read_text(encoding="utf-8")
+    for candidate in (DEMO_CSV, Path.cwd() / "samples" / "demo-trades.synthetic.csv"):
+        if candidate.is_file():
+            return candidate.read_text(encoding="utf-8")
+    raise UiRequestError(500, "Synthetic demo CSV is missing from samples/")
+
+
+def _env_bool(name, default=False):
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in TRUTHY_VALUES
+
+
+def _check_data_dir(data_dir):
+    path = Path(data_dir)
+    if not path.is_dir():
+        return False
+    try:
+        with tempfile.TemporaryFile(dir=path):
+            pass
+    except OSError:
+        return False
+    return True
 
 
 class LocalUiHandler(BaseHTTPRequestHandler):
@@ -186,14 +212,23 @@ class LocalUiHandler(BaseHTTPRequestHandler):
                 self._send(200, file_path.read_bytes(), CONTENT_TYPES[suffix])
                 return
             if path == "/api/health":
-                self._send_json(
-                    200,
-                    {
-                        "ok": True,
-                        "bind": "localhost-only",
-                        "privacy": "CSV imports stay on this machine",
-                    },
-                )
+                bind_host = getattr(self.server, "bind_host", DEFAULT_HOST)
+                bind_label = "localhost-only" if bind_host in LOCAL_HOSTS else "non-local"
+                payload = {
+                    "ok": True,
+                    "bind": bind_label,
+                    "privacy": "CSV imports stay on this machine",
+                }
+                data_dir = getattr(self.server, "data_dir", None)
+                if data_dir is not None:
+                    ready = _check_data_dir(data_dir)
+                    payload["data_dir_ready"] = ready
+                    if not ready:
+                        payload["ok"] = False
+                        payload["error"] = "Configured data directory is not writable"
+                        self._send_json(503, payload)
+                        return
+                self._send_json(200, payload)
                 return
             if path == "/api/demo.csv":
                 self._send(
@@ -257,26 +292,76 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"ok": False, "error": f"Local server error: {exc}", "errors": []})
 
 
-def make_server(host=DEFAULT_HOST, port=DEFAULT_PORT):
-    if host not in ("127.0.0.1", "localhost"):
+def make_server(
+    host=DEFAULT_HOST,
+    port=DEFAULT_PORT,
+    *,
+    allow_non_local=False,
+    data_dir=None,
+):
+    if not allow_non_local and host not in LOCAL_HOSTS:
         raise ValueError("The UI server binds to localhost only")
-    return ThreadingHTTPServer((host, port), LocalUiHandler)
+    httpd = ThreadingHTTPServer((host, port), LocalUiHandler)
+    httpd.bind_host = host
+    httpd.data_dir = Path(data_dir) if data_dir else None
+    return httpd
+
+
+def parse_args(argv=None):
+    default_host = os.environ.get("DIVVY_HOST", DEFAULT_HOST)
+    default_port_raw = os.environ.get("DIVVY_PORT", str(DEFAULT_PORT))
+    default_allow_non_local = _env_bool("DIVVY_ALLOW_NON_LOCAL", False)
+    default_data_dir = os.environ.get("DIVVY_DATA_DIR") or None
+
+    parser = argparse.ArgumentParser(description="Start the local divvy UI")
+    parser.add_argument("--host", default=default_host)
+    parser.add_argument("--port", default=default_port_raw)
+    parser.add_argument(
+        "--allow-non-local",
+        action="store_true",
+        default=default_allow_non_local,
+        help="Allow binding outside localhost (e.g. 0.0.0.0 inside a container)",
+    )
+    parser.add_argument(
+        "--data-dir",
+        default=default_data_dir,
+        help="Optional persistent data directory checked by /api/health",
+    )
+    args = parser.parse_args(argv)
+    try:
+        args.port = int(args.port)
+    except (TypeError, ValueError):
+        parser.error("port must be an integer between 0 and 65535")
+    if not (0 <= args.port <= 65535):
+        parser.error("port must be between 0 and 65535")
+    if not args.allow_non_local and args.host not in LOCAL_HOSTS:
+        parser.error(
+            "refusing to bind outside localhost; use 127.0.0.1 or pass --allow-non-local"
+        )
+    return args
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Start the local divvy UI")
-    parser.add_argument("--host", default=DEFAULT_HOST)
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    args = parser.parse_args(argv)
-    if args.host not in ("127.0.0.1", "localhost"):
-        parser.error("refusing to bind outside localhost; use 127.0.0.1")
-    httpd = make_server(args.host, args.port)
-    print(f"Local UI: http://{args.host}:{args.port}/")
-    print("CSV imports stay on this machine. Press Ctrl+C to stop.")
+    args = parse_args(argv)
+    httpd = make_server(
+        args.host,
+        args.port,
+        allow_non_local=args.allow_non_local,
+        data_dir=args.data_dir,
+    )
+
+    def _handle_sigterm(_signum, _frame):
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _handle_sigterm)
+
+    print(f"Local UI: http://{args.host}:{args.port}/", flush=True)
+    print("CSV imports stay on this machine. Press Ctrl+C to stop.", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopped.")
+        print("\nStopped.", flush=True)
     finally:
         httpd.server_close()
 
