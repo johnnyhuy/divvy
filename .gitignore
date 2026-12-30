@@ -11,6 +11,13 @@ uploads/
 .local/
 *.local.csv
 
+# Secrets, local env overrides and backups — never commit
+.env
+.env.*
+!.env.example
+secrets/
+backups/
+
 # The only CSV allowed in git is the labelled synthetic demo sample
 !samples/demo-trades.synthetic.csv
 
@@ -23,3 +30,5 @@ dist/
 build/
 *.egg-info/
 *.stake-undo
+*.broker-undo
+*.broker-refs

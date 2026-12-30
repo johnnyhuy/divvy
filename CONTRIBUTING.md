@@ -49,15 +49,33 @@ proof=$(mktemp -d)
 DIVVY_UI_SMOKE=1 DIVVY_UI_SMOKE_DIR="$proof" python -m pytest tests/test_ui_smoke.py
 ```
 
-Always capture screenshots or videos of completed work using synthetic data
-only — UI captures for UI changes, or clean rendered verification, CLI, or
-workflow captures for backend and CI changes — and keep temporary reports and
-captures outside Git (for example in `mktemp -d`). Publish a Markdown report
-with commands, results, and attached captures using
-`gh pr-artifact publish <pr> report.md --attach "$proof/capture.png#Synthetic verification"`.
-Verify the published report and attachments alongside the Actions JUnit,
-coverage, and synthetic screenshot artifacts. Wait for the required **Test and
-lint** check. Use only squash merges into `main`.
+## PR evidence
+
+Every PR needs both items below. Capture the synthetic UI for UI changes or
+render a clean docs, CLI or workflow check otherwise. Keep reports and captures
+outside Git. Never host proof on releases or expose private data, credentials
+or personal paths. Fence and redact log excerpts.
+
+1. Attach a visual directly with `gh pr edit <pr> --attach 'proof.png#Description'`.
+   For generated bodies use `gh pr comment <pr> --attach 'proof.png#Description'`.
+2. Record commands and results in Markdown and reference the capture with
+   `![Description](./proof.png)`. Compare the full tested SHA with
+   `gh pr view <pr> --json headRefOid`. Retest if the head changed. From the
+   evidence directory, publish once or edit the existing report after updates.
+
+   ```sh
+   gh pr-artifact publish <pr> report.md --commit <sha> --attach ./proof.png
+   gh pr-artifact edit <pr> <id> --body-file report.md --commit <sha> --attach ./proof.png
+   ```
+
+Check each command's `--help` for attachment support. Even on error, read back
+the body or comment (`gh pr view <pr> --json body,comments`) and report
+(`gh pr-artifact list <pr>` and `gh pr-artifact view <pr> <id>`). Confirm the
+tested commit and each visual loads once per destination. Preserve successful
+links and retry only missing files on the existing post or report.
+
+Verify the Actions JUnit, coverage and synthetic screenshot artifacts.
+Wait for all five required checks (Test and lint, python (3.10), python (3.12), python (3.13) and ui-smoke). Use only squash merges into `main`.
 
 ## Releases
 
