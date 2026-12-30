@@ -6,12 +6,13 @@ import argparse
 import csv
 import hashlib
 import io
+import json
 from datetime import date, datetime
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from divvy_ui.csv_import import REQUIRED_COLUMNS, validate_csv_text
-from divvy_ui.stake import encode, identity, number, replace
+from divvy_ui.stake import encode, number, replace
 
 FORMATS = ("auto", "commsec", "selfwealth", "pearler", "generic", "divvy")
 BUY_SIDES = {"b", "buy", "bought", "purchase", "buytrade"}
@@ -25,6 +26,8 @@ SKIP_SIDES = {
     "interest",
     "fee",
 }
+TRADE_TYPES = ("Buy", "Sell")
+US_MARKETS = {"US", "USA", "NASDAQ", "NYSE", "NYSEARCA"}
 
 ALIASES = {
     "date": (
@@ -67,6 +70,15 @@ ALIASES = {
     ),
     "brokerage_currency": ("brokeragecurrency", "feecurrency", "feescurrency"),
     "fx_rate": ("fx", "fxrate", "exchangerate", "usdperaud"),
+    # Identifies one fill. Order numbers are left out: partial fills share them.
+    "reference": (
+        "confirmationnumber",
+        "reference",
+        "tradeid",
+        "transactionid",
+        "tradereference",
+        "contractnotenumber",
+    ),
 }
 
 PRESETS = {
@@ -120,7 +132,7 @@ def parse_map(raw):
         field, column = part.split("=", 1)
         field = field.strip()
         column = column.strip()
-        if field not in REQUIRED_COLUMNS:
+        if field not in ALIASES:
             raise ValueError(f"unknown mapping field {field!r}")
         if not column:
             raise ValueError(f"mapping for {field} is empty")
@@ -142,13 +154,19 @@ def trade_date(raw):
     if "T" in text or " " in text:
         text = text.replace("Z", "+00:00")
         try:
-            return datetime.fromisoformat(text).date().isoformat()
+            text = datetime.fromisoformat(text).date().isoformat()
         except ValueError:
             text = text.split()[0]
     if "/" in text:
         day, month, year = text.split("/")
-        return date(int(year), int(month), int(day)).isoformat()
-    return date.fromisoformat(text[:10]).isoformat()
+        if len(year) != 4:
+            raise ValueError(f"ambiguous year in {raw!r}; use a four-digit year")
+        value = date(int(year), int(month), int(day))
+    else:
+        value = date.fromisoformat(text[:10])
+    if value.year < 1900:
+        raise ValueError(f"implausible year in {raw!r}; use a four-digit year")
+    return value.isoformat()
 
 
 def side_of(raw):
@@ -157,8 +175,14 @@ def side_of(raw):
         return "Buy"
     if token in SELL_SIDES:
         return "Sell"
-    if token in SKIP_SIDES or not token:
+    if token in SKIP_SIDES:
         return None
+    if not token:
+        raise ValueError("buy/sell side is blank")
+    if "split" in token:
+        raise ValueError(
+            "Split rows are not supported in broker files; add the split to the ledger"
+        )
     raise ValueError(f"unknown trade side {raw!r}")
 
 
@@ -184,8 +208,14 @@ def read_rows(path):
         raise ValueError("CSV header has duplicate column names")
     body = []
     for offset, row in enumerate(rows[header_index + 1 :], start=header_index + 2):
-        padded = row + [""] * (len(headers) - len(row))
-        body.append((offset, dict(zip(headers, padded[: len(headers)]))))
+        if len(row) != len(headers) or any(
+            value and not header for header, value in zip(headers, row)
+        ):
+            raise ValueError(
+                f"row {offset}: expected {len(headers)} columns, found {len(row)}; "
+                "the columns may be shifted (quote values that contain the delimiter)"
+            )
+        body.append((offset, dict(zip(headers, row))))
     return headers, body
 
 
@@ -296,13 +326,16 @@ def trades(path, fmt="auto", user_map=None, default_fx=None, default_currency=No
         raise ValueError(f"unknown format {detected!r}")
     mapping = resolve_mapping(detected, headers, user_map or {})
     if detected == "divvy":
-        text = Path(path).read_text(encoding="utf-8-sig")
-        normalised, errors = validate_csv_text(text)
+        _, errors = validate_csv_text(Path(path).read_text(encoding="utf-8-sig"))
         if errors:
             raise ValueError("; ".join(error["message"] for error in errors))
-        reader = csv.DictReader(io.StringIO(normalised))
-        for index, row in enumerate(reader, start=2):
-            yield f"row {index}", {key: (row.get(key) or "").strip() for key in REQUIRED_COLUMNS}
+        for line, raw in rows:
+            row = {key: (raw.get(key) or "").strip() for key in REQUIRED_COLUMNS}
+            if not any(row.values()):
+                continue
+            # A blank fee stays blank so a Buy or Sell is refused, not zeroed.
+            row["brokerage_currency"] = row["brokerage_currency"] or "AUD"
+            yield f"row {line}", row, "", None
         return
 
     for line, raw in rows:
@@ -312,8 +345,7 @@ def trades(path, fmt="auto", user_map=None, default_fx=None, default_currency=No
         except ValueError as exc:
             raise ValueError(f"{location}: {exc}") from exc
         if side is None:
-            if any(raw.values()):
-                print(f"{location}: skipped non-trade or unknown activity")
+            print(f"{location}: skipped non-trade activity")
             continue
         market, currency = default_market_currency(
             detected,
@@ -339,7 +371,94 @@ def trades(path, fmt="auto", user_map=None, default_fx=None, default_currency=No
             "brokerage_currency": brokerage_currency,
             "fx_rate": fx or ("1" if currency == "AUD" else ""),
         }
-        yield location, row
+        yield location, row, cell(raw, mapping, "reference"), tuple(raw.values())
+
+
+def plain(value):
+    return format(value.normalize(), "f")
+
+
+def trade_key(row):
+    market = row["market"].upper()
+    qty = number(row["qty"])
+    if row["type"] in TRADE_TYPES:
+        qty = abs(qty)
+    return "|".join(
+        (
+            row["code"].upper(),
+            "US" if market in US_MARKETS else market,
+            row["date"],
+            row["type"],
+            plain(qty),
+            plain(number(row["price"])) if row["price"] else "",
+            row["currency"].upper(),
+        )
+    )
+
+
+def terms(row):
+    """Fees and FX, with the spellings that mean the same thing made equal."""
+    fee = number(row["brokerage"] or "0")
+    fee_currency = (row["brokerage_currency"] or "AUD") if fee else ""
+    fx = number(row["fx_rate"]) if row.get("fx_rate") else None
+    if fx is None and row["currency"].upper() == "AUD" and fee_currency != "USD":
+        fx = Decimal(1)
+    return fee, fee_currency, fx
+
+
+def match_fills(fills, held, known):
+    """Split the file fills of one trade into new ones and ones already held.
+
+    ``held`` is the terms of each matching ledger row and ``known`` the broker
+    references already recorded against them; ``known`` is updated in place.
+    """
+    if not held:
+        known.clear()
+    if len(held) < len(known) and any(fill[2] in known for fill in fills):
+        raise ValueError(
+            "ambiguous: the ledger holds fewer of these fills than were imported; "
+            "remove the rest too, or import to a new ledger"
+        )
+    pool = list(held)
+    unclaimed = len(held) - len(known)
+    unmatched = []
+    for fill in sorted(fills, key=lambda item: item[2] not in known):
+        _, row, ref = fill
+        recorded = ref in known
+        if (recorded or not ref or unclaimed > 0) and terms(row) in pool:
+            pool.remove(terms(row))
+            if ref and not recorded:
+                known.add(ref)
+                unclaimed -= 1
+            print("duplicate skipped")
+        else:
+            unmatched.append(fill)
+    new = []
+    for fill in unmatched:
+        ref = fill[2]
+        if ref in known or (unclaimed > 0 if ref else pool):
+            raise ValueError("duplicate with conflicting fees or FX")
+        if ref:
+            known.add(ref)
+        new.append(fill)
+    return new
+
+
+def us_market(row, labels):
+    """Keep one code under one US market label, or cgt.py would split holdings."""
+    market = row["market"].upper()
+    if market not in US_MARKETS:
+        return row["market"]
+    seen = labels.setdefault(row["code"].upper(), set())
+    if not seen:
+        seen.add(row["market"])
+    if len(seen) > 1:
+        raise ValueError(
+            f"ambiguous market: the ledger holds {row['code']} under "
+            + " and ".join(sorted(seen))
+            + "; use one label first"
+        )
+    return next(iter(seen))
 
 
 def preview(
@@ -349,7 +468,9 @@ def preview(
     user_map=None,
     default_fx=None,
     default_currency=None,
+    refs=None,
 ):
+    refs = {} if refs is None else refs
     text = original.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text))
     fields = reader.fieldnames or list(REQUIRED_COLUMNS)
@@ -357,11 +478,17 @@ def preview(
         validate_csv_text(text)[1] or not set(REQUIRED_COLUMNS) <= set(fields)
     ):
         raise ValueError("Invalid destination CSV")
-    seen = {identity(row): row for row in reader if row["type"] in ("Buy", "Sell")}
-    pending = []
+    held = {}
+    labels = {}
+    for row in reader:
+        held.setdefault(trade_key(row), []).append(terms(row))
+        if row["market"].upper() in US_MARKETS:
+            labels.setdefault(row["code"].upper(), set()).add(row["market"])
+    groups = {}
+    lines = {}
     errors = []
     count = 0
-    for location, row in trades(
+    for location, row, ref, line in trades(
         source, fmt, user_map, default_fx, default_currency
     ):
         count += 1
@@ -389,58 +516,90 @@ def preview(
             ),
         )
         try:
+            is_trade = row["type"] in TRADE_TYPES
             if not row["code"]:
                 raise ValueError("code is required")
             if row["currency"] not in ("AUD", "USD") or row[
                 "brokerage_currency"
             ] not in ("AUD", "USD"):
                 raise ValueError("unknown trade or fee currency")
-            if not fee:
+            if is_trade and not fee:
                 raise ValueError("missing fees")
-            fee_value = money(fee)
+            fee_value = money(fee) if fee else Decimal(0)
             if fee_value < 0:
                 raise ValueError("negative fees")
-            row["brokerage"] = str(fee_value)
+            row["brokerage"] = str(fee_value) if fee else ""
             row["date"] = trade_date(row["date"])
-            qty = money(row["qty"])
-            price = money(row["price"])
-            if price <= 0:
-                raise ValueError("price must be positive")
-            row["price"] = str(price)
-            if row["type"] == "Sell":
-                row["qty"] = str(-abs(qty))
-            else:
-                if qty <= 0:
-                    raise ValueError("Buy qty must be positive")
-                row["qty"] = str(qty)
-            if row["currency"] != "AUD" or (
-                fee_value and row["brokerage_currency"] != "AUD"
-            ):
-                if not row.get("fx_rate"):
-                    raise ValueError("fx_rate is required for non-AUD amounts")
-                if money(row["fx_rate"]) <= 0:
-                    raise ValueError("fx_rate must be positive")
+            if is_trade:
+                qty = money(row["qty"])
+                price = money(row["price"])
+                if price <= 0:
+                    raise ValueError("price must be positive")
+                row["price"] = str(price)
+                if row["type"] == "Sell":
+                    row["qty"] = str(-abs(qty))
+                else:
+                    if qty <= 0:
+                        raise ValueError("Buy qty must be positive")
+                    row["qty"] = str(qty)
+                if row["currency"] != "AUD" or (
+                    fee_value and row["brokerage_currency"] != "AUD"
+                ):
+                    if not row.get("fx_rate"):
+                        raise ValueError("fx_rate is required for non-AUD amounts")
+                    if money(row["fx_rate"]) <= 0:
+                        raise ValueError("fx_rate must be positive")
             _, issues = validate_csv_text(encode([row], REQUIRED_COLUMNS, True))
             if issues:
                 raise ValueError(", ".join(error["message"] for error in issues))
-            key = identity(row)
-            if key in seen:
-                old = seen[key]
-                if (
-                    number(old["brokerage"] or "0") != fee_value
-                    or old["brokerage_currency"] != row["brokerage_currency"]
-                    or (old.get("fx_rate", "") and number(old["fx_rate"]))
-                    != (row.get("fx_rate") and number(row["fx_rate"]))
-                ):
-                    raise ValueError("duplicate with conflicting fees or FX")
-                print("duplicate skipped")
+            key = trade_key(row)
+            if ref and (key, ref) in lines:
+                if lines[key, ref] != line:
+                    raise ValueError(
+                        f"ambiguous: reference {ref!r} is on two different rows"
+                    )
+                print("duplicate skipped (repeated line)")
                 continue
-            seen[key] = row
-            pending.append(row)
+            fills = groups.setdefault(key, [])
+            # Every row of a Divvy ledger is its own fill. In a broker file only
+            # a reference separates two fills from one row listed twice.
+            if line is not None and fills and not (ref and all(f[2] for f in fills)):
+                raise ValueError(
+                    f"ambiguous: same trade as {fills[0][0]} and no reference tells "
+                    "them apart (map a unique id with --map reference=Column)"
+                )
+            lines[key, ref] = line
+            fills.append((location, row, ref))
         except (ValueError, InvalidOperation) as exc:
             errors.append(f"{location}: {exc}")
     if not count:
         raise ValueError("No recognised trades")
+    added = set()
+    for key, fills in groups.items():
+        known = set(refs.get(key, ()))
+        try:
+            added.update(f[0] for f in match_fills(fills, held.get(key, []), known))
+        except ValueError as exc:
+            errors.append(f"{fills[0][0]}: {exc}")
+        if known:
+            refs[key] = sorted(known)
+        else:
+            refs.pop(key, None)
+    pending = []
+    ordered = sorted(
+        (f for fills in groups.values() for f in fills if f[0] in added),
+        key=lambda fill: int(fill[0].split()[1]),
+    )
+    for location, row, _ in ordered:
+        try:
+            market = us_market(row, labels)
+        except ValueError as exc:
+            errors.append(f"{location}: {exc}")
+            continue
+        if market != row["market"]:
+            print(f"{location}: recorded as market {market} to match {row['code']}")
+            row["market"] = market
+        pending.append(row)
     if errors:
         raise ValueError("\n".join(errors))
     print(len(pending), "new trades")
@@ -463,18 +622,26 @@ def run(
     if destination.suffix.lower() != ".csv" or destination.is_symlink():
         raise ValueError("Choose a regular CSV destination")
     receipt = destination.with_suffix(".csv.broker-undo")
+    memory = destination.with_suffix(".csv.broker-refs")
+    remembered = memory.read_bytes() if memory.exists() else None
     exists = destination.exists()
     before = destination.read_bytes() if exists else b""
     if action == "undo":
-        digest, length = receipt.read_text().split()
+        digest, length, previous = receipt.read_text().split()
         if hashlib.sha256(before).hexdigest() != digest:
             raise ValueError("CSV changed since commit, refusing undo")
         if length == "new":
             destination.unlink()
         else:
             replace(destination, before[: int(length)])
+        if previous == "-":
+            memory.unlink(missing_ok=True)
+        else:
+            replace(memory, bytes.fromhex(previous))
         receipt.unlink()
         return
+    refs = json.loads(remembered) if remembered else {}
+    loaded = dict(refs)
     after = preview(
         source,
         before,
@@ -482,11 +649,18 @@ def run(
         user_map=parse_map(mapping) if isinstance(mapping, str) else mapping,
         default_fx=fx,
         default_currency=currency,
+        refs=refs,
     )
-    if action == "commit" and after != before:
+    if action != "commit":
+        return
+    if after != before:
         length = str(len(before)) if exists else "new"
-        replace(receipt, f"{hashlib.sha256(after).hexdigest()} {length}".encode())
+        previous = "-" if remembered is None else remembered.hex()
+        digest = hashlib.sha256(after).hexdigest()
+        replace(receipt, f"{digest} {length} {previous}".encode())
         replace(destination, after)
+    if refs != loaded:
+        replace(memory, json.dumps(refs, indent=1, sort_keys=True).encode())
 
 
 def main():

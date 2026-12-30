@@ -139,3 +139,163 @@ def test_missing_fees_block_batch(tmp_path):
     with pytest.raises(ValueError, match="missing fees"):
         run("commit", dest, source)
     assert not dest.exists()
+
+
+CS_HEADER = COMMSEC.split("\n", 1)[0] + "\n"
+DIVVY_HEADER = (
+    "code,market,name,date,type,qty,price,currency,brokerage,brokerage_currency,fx_rate\n"
+)
+
+
+def confirmation(number, date="3/07/2025", side="B", qty="10", price="15.00", fee="2.00"):
+    return (
+        f"SYN-{number},SYN-O{number},{date},{side},SYNA,{qty},{price},{fee},0,"
+        "5/07/2025,Confirmed\n"
+    )
+
+
+def commit_text(tmp_path, text, dest=None, **options):
+    dest = dest or tmp_path / "trades.csv"
+    run("commit", dest, write_source(tmp_path, "source.csv", text), **options)
+    return dest
+
+
+def assert_refused(tmp_path, text, match, **options):
+    dest = tmp_path / "trades.csv"
+    with pytest.raises(ValueError, match=match):
+        commit_text(tmp_path, text, **options)
+    assert not dest.exists()
+
+
+def test_identical_fills_with_distinct_references_survive(tmp_path):
+    both = CS_HEADER + confirmation(1) + confirmation(2)
+    dest = commit_text(tmp_path, both)
+    assert len(load_trades(str(dest))) == 2
+    committed = dest.read_bytes()
+    commit_text(tmp_path, both)
+    commit_text(tmp_path, CS_HEADER + confirmation(2))
+    assert dest.read_bytes() == committed
+
+
+def test_identical_fill_from_a_later_statement_is_added_once(tmp_path):
+    first = CS_HEADER + confirmation(1)
+    second = CS_HEADER + confirmation(2)
+    dest = commit_text(tmp_path, first)
+    commit_text(tmp_path, second)
+    assert len(load_trades(str(dest))) == 2
+    committed = dest.read_bytes()
+    commit_text(tmp_path, first)
+    commit_text(tmp_path, second)
+    assert dest.read_bytes() == committed
+    # Undo forgets the second reference, so the same statement can be applied again.
+    run("undo", dest)
+    assert len(load_trades(str(dest))) == 1
+    commit_text(tmp_path, second)
+    assert dest.read_bytes() == committed
+
+
+def test_references_do_not_hide_rows_removed_from_the_ledger(tmp_path):
+    both = CS_HEADER + confirmation(1) + confirmation(2)
+    dest = commit_text(tmp_path, both)
+    header, first, _ = dest.read_text().splitlines(keepends=True)
+    dest.write_text(header + first)
+    with pytest.raises(ValueError, match="ambiguous"):
+        commit_text(tmp_path, both)
+    assert dest.read_text() == header + first
+    dest.unlink()
+    commit_text(tmp_path, both)
+    assert len(load_trades(str(dest))) == 2
+
+
+def test_repeated_line_is_one_trade_but_a_shared_reference_is_ambiguous(tmp_path):
+    repeated = CS_HEADER + confirmation(1) + confirmation(1)
+    dest = commit_text(tmp_path, repeated)
+    assert len(load_trades(str(dest))) == 1
+    dest.unlink()
+    differs = confirmation(1).replace("5/07/2025", "7/07/2025")
+    assert_refused(tmp_path, CS_HEADER + confirmation(1) + differs, "ambiguous")
+
+
+def test_identical_rows_without_a_reference_are_ambiguous(tmp_path):
+    mapping = "date=When,code=Ticker,type=Side,qty=Units,price=Px,brokerage=Fee"
+    header = "When,Ticker,Side,Units,Px,Fee,Id\n"
+    rows = "03/07/2025,SYNA,Buy,10,15.00,2.00,{}\n03/07/2025,SYNA,Buy,10,15.00,2.00,{}\n"
+    assert_refused(tmp_path, header + rows.format("", ""), "ambiguous", mapping=mapping)
+    dest = commit_text(
+        tmp_path, header + rows.format("A", "B"), mapping=mapping + ",reference=Id"
+    )
+    assert len(load_trades(str(dest))) == 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        CS_HEADER + confirmation(1, date="03/07/25"),
+        SELFWEALTH.replace("2025-07-03,", "03/07/25,"),
+        PEARLER.replace("2025-07-03T10:15:00", "3/7/25 10:15"),
+        DIVVY_HEADER + "SYNA,ASX,,0025-07-03,Buy,10,15.00,AUD,2.00,AUD,\n",
+    ],
+)
+def test_two_digit_year_is_refused(tmp_path, text):
+    assert_refused(tmp_path, text, "year", fx="0.65")
+
+
+def test_blank_side_blocks_the_batch(tmp_path):
+    text = CS_HEADER + confirmation(1) + confirmation(2, side="")
+    assert_refused(tmp_path, text, "row 3: buy/sell side is blank")
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "03/07/2025,SYNA,Buy,10,1,234.50,2.00,\n",
+        "03/07/2025,SYNA,Buy,10,15.00\n",
+    ],
+)
+def test_shifted_columns_are_refused(tmp_path, row):
+    header = "Date,Code,Type,Quantity,Price,Brokerage,Notes\n"
+    assert_refused(tmp_path, header + row, "row 2: expected 7 columns")
+
+
+def test_divvy_blank_brokerage_is_missing_not_zero(tmp_path):
+    text = DIVVY_HEADER + "SYNA,ASX,,2025-07-03,Buy,10,15.00,AUD,,,\n"
+    assert_refused(tmp_path, text, "missing fees")
+
+
+@pytest.mark.parametrize("fx", ["", "1", "1.0"])
+def test_blank_and_unit_aud_fx_are_the_same_trade(tmp_path, fx):
+    ledger = DIVVY_HEADER + f"SYNA,ASX,,2025-07-03,Buy,10,15.00,AUD,2.00,AUD,{fx}\n"
+    dest = write_source(tmp_path, "trades.csv", ledger)
+    commit_text(tmp_path, CS_HEADER + confirmation(1))
+    commit_text(tmp_path, ledger)
+    assert dest.read_text() == ledger
+
+
+@pytest.mark.parametrize("held_as", ["US", "NASDAQ", "NYSE"])
+def test_us_market_labels_are_one_holding(tmp_path, held_as):
+    ledger = DIVVY_HEADER + f"SYNB,{held_as},,2025-07-07,Buy,4,10.00,USD,3.00,USD,0.65\n"
+    dest = write_source(tmp_path, "trades.csv", ledger)
+    header = "Trade Date,Trade Type,Symbol,Quantity,Price,Exchange,Brokerage Fee,FX Rate\n"
+    buy = "2025-07-07,Buy,SYNB,4,10.00,NASDAQ,3.00,0.65\n"
+    commit_text(tmp_path, header + buy)
+    assert dest.read_text() == ledger
+    commit_text(tmp_path, header + "2025-09-01,Sell,SYNB,4,20.00,NASDAQ,3.00,0.70\n")
+    assert [trade["market"] for trade in load_trades(str(dest))] == [held_as, held_as]
+
+
+def test_divvy_split_rows_import_once(tmp_path):
+    text = DIVVY_HEADER + (
+        "SYNA,ASX,,2025-07-03,Buy,10,15.00,AUD,2.00,AUD,\n"
+        "SYNA,ASX,,2025-08-01,Split,10,,AUD,,,\n"
+    )
+    dest = commit_text(tmp_path, text)
+    split = load_trades(str(dest))[1]
+    assert (split["type"], split["qty"], split["price"]) == ("Split", Decimal(10), None)
+    committed = dest.read_bytes()
+    commit_text(tmp_path, text)
+    assert dest.read_bytes() == committed
+
+
+def test_broker_split_row_is_refused(tmp_path):
+    text = SELFWEALTH.replace("Transfer In", "Split")
+    assert_refused(tmp_path, text, "row 4: Split rows are not supported")
