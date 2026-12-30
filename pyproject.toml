@@ -20,9 +20,10 @@ dev = [
 [project.scripts]
 cgt = "cgt:main"
 divvy-cash = "cash:main"
+divvy-review = "divvy_review:main"
 
 [tool.setuptools]
-py-modules = ["cgt", "income", "cash"]
+py-modules = ["cgt", "income", "cash", "divvy_review"]
 packages = ["divvy_ui"]
 
 [tool.setuptools.package-data]
