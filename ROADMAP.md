@@ -20,6 +20,7 @@ CSV and manual entry stay the source of truth. Real trade history, credentials a
 - Income register for dividends and distributions (franked/unfranked, franking credits, foreign income + FITO, TFN withholding)
 - Stake AUS and Wall St Investment Activity XLSX importer (preview, commit, undo)
 - Financial-year historical cost reconciliation and local CSV export
+- Opt-in cached Yahoo/CoinGecko prices and FX with manual overrides, valuing current holdings in AUD
 - Shared core API v1 contract and local-first sync design (`docs/shared-core.md`)
 
 ## Planned work

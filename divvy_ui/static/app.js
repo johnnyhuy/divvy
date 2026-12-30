@@ -96,6 +96,126 @@ function fillHoldings(report) {
   });
 }
 
+function clearPrices() {
+  document.getElementById("prices-body").hidden = true;
+  document.getElementById("prices-error").hidden = true;
+  document.getElementById("prices-rows").replaceChildren();
+  document.getElementById("prices-total").textContent = "";
+}
+
+function fillOverrideChoices(report) {
+  const select = document.getElementById("override-holding");
+  select.replaceChildren();
+  if (!report) return;
+  report.holdings.forEach((holding) => {
+    const option = document.createElement("option");
+    option.value = holding.market + ":" + holding.code;
+    option.textContent = holding.code + "." + holding.market;
+    select.appendChild(option);
+  });
+}
+
+async function postJson(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Request failed");
+  return payload;
+}
+
+function showPricesError(message) {
+  const box = document.getElementById("prices-error");
+  box.textContent = message;
+  box.hidden = !message;
+}
+
+function priceSource(row) {
+  const bits = [row.price_source];
+  if (row.fx_source && row.fx_source !== "aud") bits.push("FX " + row.fx_source);
+  if (row.as_of) bits.push("as of " + new Date(row.as_of).toLocaleString("en-AU"));
+  if (row.error) bits.push(row.error);
+  return bits.join(" · ");
+}
+
+let priceRequest = 0;
+
+async function updatePrices() {
+  const report = state.report;
+  if (!report || !report.holdings.length) return;
+  const button = document.getElementById("prices-update");
+  button.disabled = true;
+  showPricesError("");
+  const request = ++priceRequest;
+  try {
+    const result = await postJson("/api/prices", {
+      holdings: report.holdings.map((h) => ({ code: h.code, market: h.market, qty: h.qty })),
+      online: document.getElementById("prices-online").checked,
+    });
+    if (state.report !== report || request !== priceRequest) return;
+    const rows = document.getElementById("prices-rows");
+    rows.replaceChildren();
+    result.rows.forEach((row) => {
+      const tr = document.createElement("tr");
+      tr.append(
+        cell(row.code + "." + row.market),
+        cell(row.price === null ? "—" : row.price, true),
+        cell(row.currency || "—"),
+        cell(row.fx_rate === null ? "—" : row.fx_rate, true),
+        cell(row.value_aud_display || "Unknown", true),
+        cell(priceSource(row))
+      );
+      rows.appendChild(tr);
+    });
+    document.getElementById("prices-total").textContent = result.complete
+      ? "Total: " + result.total_aud_display
+      : "Partial total (some holdings have no price): " + result.total_aud_display;
+    document.getElementById("prices-body").hidden = false;
+    if (result.warning) showPricesError(result.warning);
+  } catch (err) {
+    clearPrices();
+    showPricesError(err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveOverride(body) {
+  showPricesError("");
+  try {
+    await postJson("/api/prices/override", body);
+    await updatePrices();
+  } catch (err) {
+    showPricesError(err.message);
+  }
+}
+
+document.getElementById("prices-update").addEventListener("click", updatePrices);
+
+document.getElementById("override-price-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const choice = document.getElementById("override-holding").value;
+  const split = choice.indexOf(":");
+  saveOverride({
+    kind: "price",
+    market: choice.slice(0, split),
+    code: choice.slice(split + 1),
+    price: document.getElementById("override-price").value.trim(),
+    currency: document.getElementById("override-price-currency").value.trim(),
+  });
+});
+
+document.getElementById("override-fx-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveOverride({
+    kind: "fx",
+    currency: document.getElementById("override-fx-currency").value.trim(),
+    rate: document.getElementById("override-fx-rate").value.trim(),
+  });
+});
+
 function addFigure(list, label, value) {
   const wrap = document.createElement("div");
   const dt = document.createElement("dt");
@@ -249,6 +369,8 @@ document.getElementById("historical-download").addEventListener("click", () => {
 
 function render(report) {
   state.report = report;
+  clearPrices();
+  fillOverrideChoices(report);
   fillHoldings(report);
   fillCgt(report);
   fillEofy(report);

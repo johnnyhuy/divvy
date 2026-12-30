@@ -148,6 +148,16 @@ th, td {
 
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 
+.controls label.check { display: flex; align-items: center; gap: 0.4rem; }
+.total { font-family: "Avenir Next", "Segoe UI", sans-serif; font-size: 1.15rem; }
+select {
+  font: inherit;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+
 .figures {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
