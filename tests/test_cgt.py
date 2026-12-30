@@ -61,7 +61,9 @@ class TestFy2026Fixture(unittest.TestCase):
         ]
         s = fy_summary(disposals, fx["fy"])
         self.assertEqual(s["total_gains"], Decimal(fx["total_gains_18H"]))
+        self.assertEqual(s["discount_amount"], Decimal("1789.76"))
         self.assertEqual(s["net"], Decimal(fx["net_capital_gain_18A"]))
+        self.assertEqual(s["net"], Decimal("6210.24"))
         self.assertEqual(s["losses"], Decimal(fx["losses"]))
         self.assertEqual(s["carried_forward"], 0)
         self.assertEqual(s["short"] + s["long"], s["total_gains"])

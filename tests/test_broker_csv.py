@@ -315,16 +315,44 @@ def import_rows(tmp_path, rows, header=PLAIN, **kwargs):
     return load_trades(str(tmp_path / "trades.csv"))
 
 
+def preview_rows(tmp_path, rows, header=PLAIN, **kwargs):
+    source = write_source(tmp_path, "rows.csv", header + rows)
+    run("preview", tmp_path / "trades.csv", source, **kwargs)
+
+
 def test_shifted_thousands_separator_is_not_imported_silently(tmp_path):
     # "1,250.00" unquoted with the fee left off keeps the column count.
     header = "date,code,type,qty,price,brokerage\n"
+    shifted = "2025-07-02,SYNA,Buy,10,1,250.00\n"
+    dest = tmp_path / "trades.csv"
     with pytest.raises(ValueError, match="thousands separator"):
-        import_rows(tmp_path, "2025-07-02,SYNA,Buy,10,1,250.00\n", header)
-    assert not (tmp_path / "trades.csv").exists()
-    (trade,) = import_rows(
-        tmp_path, "2025-07-02,SYNA,Buy,10,1,250.00\n", header, decisions={2: "separate"}
+        preview_rows(tmp_path, shifted, header)
+    assert not dest.exists()
+    with pytest.raises(ValueError, match="thousands separator"):
+        import_rows(tmp_path, shifted, header)
+    assert not dest.exists()
+    preview_rows(tmp_path, shifted, header, decisions={2: "reject"})
+    assert not dest.exists()
+    run(
+        "commit",
+        dest,
+        write_source(tmp_path, "rows.csv", header + shifted),
+        decisions={2: "reject"},
     )
+    assert not dest.exists()
+    (trade,) = import_rows(tmp_path, shifted, header, decisions={2: "separate"})
     assert (trade["price"], trade["brokerage"]) == (Decimal(1), Decimal("250.00"))
+    run("undo", dest)
+    assert not dest.exists()
+
+
+def test_quoted_thousands_separator_is_one_price(tmp_path):
+    header = "date,code,type,qty,price,brokerage\n"
+    (trade,) = import_rows(
+        tmp_path, '2025-07-02,SYNA,Buy,10,"1,250.00",0\n', header
+    )
+    assert trade["price"] == Decimal("1250.00")
+    assert trade["brokerage"] == Decimal(0)
 
 
 @pytest.mark.parametrize("first", ["REF-A", ""])
@@ -333,6 +361,8 @@ def test_unrecorded_reference_matching_a_held_trade_needs_a_decision(tmp_path, f
     import_rows(tmp_path, f"2025-07-02,SYNA,Buy,10,5.00,1.00,{first}\n")
     before = (tmp_path / "trades.csv").read_bytes()
     other = "2025-07-02,SYNA,Buy,10,5.00,1.00,CONF-9\n"
+    with pytest.raises(ValueError, match="same|new"):
+        preview_rows(tmp_path, other)
     with pytest.raises(ValueError, match="same|new"):
         import_rows(tmp_path, other)
     assert (tmp_path / "trades.csv").read_bytes() == before
@@ -345,9 +375,39 @@ def test_unrecorded_reference_matching_a_held_trade_needs_a_decision(tmp_path, f
     assert (tmp_path / "trades.csv").read_bytes() == before
 
 
-def test_a_confirmed_separate_fill_is_booked_once(tmp_path):
+def test_missing_reference_history_still_requires_a_decision(tmp_path):
+    dest = tmp_path / "trades.csv"
+    refs = tmp_path / "trades.csv.broker-refs"
     import_rows(tmp_path, "2025-07-02,SYNA,Buy,10,5.00,1.00,REF-A\n")
+    assert refs.exists()
+    refs.unlink()
+    before = dest.read_bytes()
+    same = "2025-07-02,SYNA,Buy,10,5.00,1.00,REF-A\n"
+    other = "2025-07-02,SYNA,Buy,10,5.00,1.00,CONF-9\n"
+    with pytest.raises(ValueError, match="same|new"):
+        preview_rows(tmp_path, same)
+    with pytest.raises(ValueError, match="same|new"):
+        import_rows(tmp_path, same)
+    with pytest.raises(ValueError, match="same|new"):
+        import_rows(tmp_path, other)
+    assert dest.read_bytes() == before
+    assert len(import_rows(tmp_path, same, decisions={2: "same"})) == 1
+    assert dest.read_bytes() == before
+    # A no-op "same" answer does not replace the last commit receipt.
+    run("undo", dest)
+    assert not dest.exists()
+
+
+def test_a_confirmed_separate_fill_is_booked_once(tmp_path):
+    dest = tmp_path / "trades.csv"
+    import_rows(tmp_path, "2025-07-02,SYNA,Buy,10,5.00,1.00,REF-A\n")
+    first = dest.read_bytes()
     second = "2025-07-02,SYNA,Buy,10,5.00,1.00,REF-B\n"
+    with pytest.raises(ValueError, match="same|new"):
+        preview_rows(tmp_path, second)
+    assert dest.read_bytes() == first
     assert len(import_rows(tmp_path, second, decisions={2: "new"})) == 2
     assert len(import_rows(tmp_path, second)) == 2
-    run("undo", tmp_path / "trades.csv")
+    run("undo", dest)
+    assert dest.read_bytes() == first
+    assert len(load_trades(str(dest))) == 1
