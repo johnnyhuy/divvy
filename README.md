@@ -176,3 +176,30 @@ Neither reduces income. Supply eligible amounts from your records. The report
 does not assess [franking eligibility](https://www.ato.gov.au/TH_myTaxDividends),
 apply the [FITO limit](https://www.ato.gov.au/individuals-and-families/income-deductions-offsets-and-records/tax-offsets/tax-offsets-a-m/claiming-a-foreign-income-tax-offset),
 calculate deductions or determine whole-return taxable income.
+
+### Export CGT workings
+
+Install the package with `python -m pip install .` for the ReportLab PDF renderer.
+Use a new output filename ending in `.csv` or `.pdf` for either report.
+
+```sh
+cgt-export trades.csv realised.pdf --fy 2026
+cgt-export trades.csv selected.csv --as-of 2026-06-30 --mode sell-selected --prices prices.csv
+cgt-export trades.csv all.pdf --as-of 2026-06-30 --mode sell-all --prices all-prices.csv
+```
+
+For sell-selected, supply one row per selected holding in this format (synthetic example).
+
+```csv
+market,code,price_aud,method,qty
+ASX,AAA,15.005,lifo,2
+ASX,BBB,42,min_cgt,0.5
+```
+
+For sell-all, omit the qty column and include every open holding. Prices are AUD per
+unit. The method column controls hypothetical sales per holding. Use `--method`
+for historical replay. Both default to `fifo` and also accept `lifo`, `min_cgt`
+and `max_discount`. Unrealised totals cover only simulated sales at the end of
+the specified day with zero selling fees. Both reports assume no prior losses
+and a 50% discount on eligible gains. CSV detail rows are followed by summary
+rows with Measure and AUD values. Keep exports and inputs private and outside Git.
