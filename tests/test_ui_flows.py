@@ -202,12 +202,39 @@ def test_cash_preview_discrepancies_and_reversal(screen):
         expect(body).to_contain_text(text)
     balance = page.locator("[data-balance='Broker AUD']")
     before = balance.inner_text()
-    reverse = body.get_by_role("button", name=re.compile("^Reverse")).first
-    reverse.click()
-    page.locator("#review-dialog").get_by_role("button", name="Reverse in preview").click()
+    body.get_by_role("button", name=re.compile("^Reverse")).first.click()
+    dialog = page.locator("#review-dialog")
+    expect(dialog).to_contain_text("cannot be undone")
+    dialog.get_by_role("button", name="Reverse in preview").click()
     expect(balance).not_to_have_text(before)
-    page.get_by_role("button", name="Undo").click()
-    expect(balance).to_have_text(before)
+    expect(page.locator("#toast-stack")).to_contain_text("Preview only")
+    expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
+
+
+def test_broker_csv_preview_lists_skips_changes_and_row_errors(screen):
+    page = screen("import")
+    body = page.locator("#preview-body")
+    body.get_by_label("Sample source").select_option("broker")
+    for text in ["Skipped", "US to NASDAQ", "Two-digit year", "Missing fee", "Ambiguous", "Split", "has not been imported"]:
+        expect(body).to_contain_text(text)
+    expect(body.get_by_role("button", name="Review commit")).to_have_count(0)
+    assert_no_page_overflow(page)
+    shot(page, f"align-{page.size_name}-preview-broker")
+
+
+def test_workbook_preview_reconciles_before_commit(screen):
+    page = screen("import")
+    body = page.locator("#preview-body")
+    body.get_by_role("button", name="Review rows").click()
+    for text in ["New", "Duplicate", "Skipped", "Workbook total check"]:
+        expect(body).to_contain_text(text)
+
+
+def test_performance_preview_shows_annualised_return_and_warnings(screen):
+    page = screen("performance")
+    body = page.locator("#preview-body")
+    for text in ["Annualised return", "First in, first out", "Warning", "SYND.ASX"]:
+        expect(body).to_contain_text(text)
 
 
 def test_portfolio_preview_create_and_select(screen):

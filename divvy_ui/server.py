@@ -118,6 +118,18 @@ def _env_bool(name, default=False):
     return raw.strip().lower() in TRUTHY_VALUES
 
 
+def _private_database(path):
+    """Saved portfolios hold financial data: owner access only, never through a symlink."""
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(descriptor, 0o600)
+    finally:
+        os.close(descriptor)
+    return PortfolioStore(path)
+
+
 def _check_data_dir(data_dir):
     path = Path(data_dir)
     if not path.is_dir():
@@ -319,10 +331,11 @@ def make_server(
 ):
     if not allow_non_local and host not in LOCAL_HOSTS:
         raise ValueError("The UI server binds to localhost only")
+    portfolios = _private_database(Path(portfolio_db)) if portfolio_db else None
     httpd = ThreadingHTTPServer((host, port), LocalUiHandler)
     httpd.bind_host = host
     httpd.data_dir = Path(data_dir) if data_dir else None
-    httpd.portfolios = PortfolioStore(Path(portfolio_db)) if portfolio_db else None
+    httpd.portfolios = portfolios
     return httpd
 
 

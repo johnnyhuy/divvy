@@ -1,7 +1,9 @@
 """Portfolio routes and screen on top of PortfolioStore (#36). Synthetic data only."""
 
 import json
+import os
 import re
+import stat
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
@@ -38,6 +40,7 @@ def call(base, body, headers=None):
         return exc.code, json.load(exc)
 
 
+posix_only = pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions")
 CSV = (
     "code,market,name,date,type,qty,price,currency,brokerage,brokerage_currency,fx_rate\n"
     "SYNZ,ASX,SYNTHETIC Zed,2024-03-01,Buy,10,5.00,AUD,1,AUD,1\n"
@@ -93,6 +96,34 @@ def test_bad_trades_and_other_origins_change_nothing(tmp_path):
         status, _ = call(base, {"action": "list"}, {"Origin": "http://example.invalid"})
         assert status == 403
         assert call(base, {"action": "load", "id": key})[1]["revision"] == loaded["revision"]
+
+
+def mode(path):
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+@posix_only
+def test_database_is_private_even_with_a_permissive_umask(tmp_path):
+    previous = os.umask(0o022)
+    try:
+        path = tmp_path / "p.sqlite3"
+        with running(path):
+            assert mode(path) == 0o600
+        path.chmod(0o644)  # An existing, readable database is tightened.
+        with running(path):
+            assert mode(path) == 0o600
+    finally:
+        os.umask(previous)
+
+
+@posix_only
+def test_database_symlinks_are_refused(tmp_path):
+    target = tmp_path / "elsewhere"
+    target.write_text("")
+    link = tmp_path / "p.sqlite3"
+    link.symlink_to(target)
+    with pytest.raises(OSError), running(link):
+        pass
 
 
 @pytest.fixture(params=["desktop", "mobile"])
@@ -213,3 +244,32 @@ def test_failed_save_shows_an_error_and_no_success(screen):
     expect(page.locator("#preview-body [role=alert]").first).to_contain_text("Disk is full")
     expect(page.locator("#toast-stack")).not_to_contain_text("Saved to")
     expect(page.locator("#context")).to_contain_text("unsaved")
+
+
+def test_undo_after_switching_only_touches_the_portfolio_that_was_saved(screen):
+    page = screen
+    body = page.locator("#preview-body")
+    body.get_by_label("Owner").fill("Example Trust")
+    body.get_by_role("button", name="Create portfolio").click()
+    expect(body.get_by_role("button", name="Open Example Trust")).to_be_visible()
+    create_and_open(page, "Example Person")
+    load_demo_then_return(page)
+    page.get_by_role("button", name="Save to Example Person").click()
+    page.locator("#review-dialog").get_by_role("button", name="Save trades").click()
+    expect(page.locator("#toast-stack")).to_contain_text("Saved to Example Person")
+    body.get_by_role("button", name="Open Example Trust").click()
+    expect(page.locator("#context")).to_contain_text("Example Trust")
+    page.get_by_role("button", name=re.compile("^Undo$")).click()
+    expect(page.locator("#toast-stack")).to_contain_text("Save undone for Example Person")
+    expect(page.locator("#context")).to_contain_text("Example Trust")
+    saved = page.evaluate(
+        """async () => {
+          const call = async (body) => (await fetch("/api/portfolios", {method: "POST",
+            headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json();
+          const out = {};
+          for (const p of (await call({action: "list"})).portfolios)
+            out[p.owner] = (await call({action: "load", id: p.id})).trades;
+          return out;
+        }"""
+    )
+    assert saved == {"Example Trust": "", "Example Person": ""}

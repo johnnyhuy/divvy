@@ -50,7 +50,8 @@ unless you opt in to saved portfolios with a private database outside Git:
 python -m divvy_ui --portfolio-db ~/.local/share/divvy/portfolios.sqlite3
 ```
 
-The folder must already exist, and the file is not encrypted. Screens marked
+The folder must already exist. Divvy makes the file readable only by your
+account; it is not encrypted. Screens marked
 **Preview** (spreadsheet import, performance, review queue and cash) show
 synthetic data only and save nothing.
 

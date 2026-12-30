@@ -53,10 +53,19 @@ export function createPortfolios({ onChange }) {
       await showPortfolio(await call("load", { id }));
     });
 
-  // Only the inputs come from the caller; the revision is always the latest one.
-  async function store({ trades, fy, prior_losses, discount }) {
-    const { id, owner, revision } = openPortfolio();
-    markSaved(await call("save", { id, owner, revision, trades, fy, prior_losses, discount }));
+  // A write always names the snapshot it was made against, never "whatever is open now".
+  async function store({ id, owner, revision }, { trades, fy, prior_losses, discount }) {
+    const saved = await call("save", { id, owner, revision, trades, fy, prior_losses, discount });
+    if (openPortfolio()?.id === id) markSaved(saved);
+    return saved;
+  }
+
+  function undoSave(before, after) {
+    return attempt(async () => {
+      const restored = await store(after, before);
+      if (openPortfolio()?.id === restored.id) await showPortfolio(restored);
+      toast(`Save undone for ${restored.owner}`);
+    });
   }
 
   function save() {
@@ -74,15 +83,8 @@ export function createPortfolios({ onChange }) {
       confirm: "Save trades",
       apply: () =>
         attempt(async () => {
-          await store(next);
-          toast(`Saved to ${target.owner}`, {
-            undo: () =>
-              attempt(async () => {
-                await store(target);
-                await showPortfolio(openPortfolio());
-                toast("Save undone");
-              }),
-          });
+          const saved = await store(target, next);
+          toast(`Saved to ${target.owner}`, { undo: () => undoSave(target, saved) });
         }),
     });
   }

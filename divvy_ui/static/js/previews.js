@@ -45,6 +45,7 @@ const sample = () => ({
   ],
   viewing: "s1",
   importStep: 1,
+  importSource: "workbook",
 });
 
 const HOLDINGS = [
@@ -59,8 +60,21 @@ const IMPORT_ROWS = [
   { row: 3, code: "SYNB.ASX", side: "Buy", cents: 250000n, fee: 995n, status: "Ready" },
   { row: 4, code: "SYNA.ASX", side: "Buy", cents: 102500n, fee: 995n, status: "Duplicate of row 2" },
   { row: 5, code: "SYNUS.NASDAQ", side: "Sell", cents: 88000n, fee: 300n, status: "Needs a currency" },
+  { row: 6, code: "SYNA.ASX", side: "Dividend", cents: 4200n, fee: 0n, status: "Skipped: not a trade" },
 ];
 const READY = IMPORT_ROWS.filter((r) => r.status === "Ready");
+const counted = (prefix) => IMPORT_ROWS.filter((r) => r.status.startsWith(prefix)).length;
+
+const BROKER_ROWS = [
+  [2, "Ready", "US to NASDAQ market name normalised"],
+  [3, "Skipped", "Dividend line, not a trade"],
+  [4, "Error", "Two-digit year: use a four-digit year"],
+  [5, "Error", "Missing fee"],
+  [6, "Error", "Missing exchange rate for a USD trade"],
+  [7, "Error", "Ambiguous fill: looks like row 2 but may be a separate trade"],
+  [8, "Error", "Columns are shifted against the header"],
+  [9, "Error", "Split rows are not imported as trades"],
+];
 const sum = (values) => values.reduce((total, value) => total + value, 0n);
 
 let data = sample();
@@ -174,13 +188,15 @@ function performance(long) {
   return [
     figures([
       ["Total return (AUD)", aud(sum(priced.map(whole)))],
+      ["Annualised return", "8.40% a year"],
       ["Capital gain (AUD)", aud(total("capital"))],
       ["Income (AUD)", aud(total("income"))],
       ["Currency (AUD)", aud(total("currency"))],
       ["Fees (AUD)", aud(total("fees"))],
       ["Sample benchmark, AUD", "6.10% a year"],
     ]),
-    h("p", { class: "note" }, "Sample figures for layout only. SYND.ASX has no price, so it is left out of the totals."),
+    h("p", { class: "note" }, "Sample figures for layout only. First in, first out parcel matching."),
+    h("p", { class: "status warn" }, "Warning: SYND.ASX has no price for this period, so it is left out of the totals."),
     h("h2", {}, "By holding"),
     table(
       "Sample performance by holding",
@@ -304,13 +320,15 @@ function cash(long) {
                       ["Original", aud(e.cents)],
                       ["Reversal", aud(-e.cents)],
                     ],
+                    note: "Synthetic preview. Nothing is saved. In the real ledger a reversal is a new entry and cannot be undone.",
                     confirm: "Reverse in preview",
-                    apply: () =>
-                      change("reversal added", () => {
-                        const original = data.ledger.find((x) => x.ref === e.ref);
-                        original.status = "Reversed";
-                        data.ledger.push({ ...original, ref: `REV-${e.ref}`, kind: "Reversal", cents: -original.cents, status: "Reversal" });
-                      }),
+                    apply: () => {
+                      const original = data.ledger.find((x) => x.ref === e.ref);
+                      original.status = "Reversed";
+                      data.ledger.push({ ...original, ref: `REV-${e.ref}`, kind: "Reversal", cents: -original.cents, status: "Reversal" });
+                      render();
+                      toast("Preview only: reversal added. Nothing was saved.");
+                    },
                   }),
                 { "aria-label": `Reverse ${e.ref}` },
               ),
@@ -320,7 +338,42 @@ function cash(long) {
   ];
 }
 
+function brokerChecks() {
+  return [
+    h("p", { class: "status warn" }, "This sample file has not been imported. Errors must be fixed in the file before any row is committed."),
+    table(
+      "Sample broker CSV checks",
+      [["Row"], ["Result"], ["Why"]],
+      BROKER_ROWS.map(([row, result, why]) => ({ cells: [String(row), status(result, result === "Ready" ? "ok" : "warn"), why] })),
+    ),
+  ];
+}
+
+function sourcePicker() {
+  const picker = h(
+    "select",
+    {
+      id: "sample-source",
+      onchange: (event) => {
+        data.importSource = event.target.value;
+        data.importStep = 1;
+        render();
+        $("#sample-source").focus();
+      },
+    },
+    h("option", { value: "workbook" }, "Spreadsheet (XLSX)"),
+    h("option", { value: "broker" }, "Broker CSV"),
+  );
+  picker.value = data.importSource;
+  return h("label", { class: "field" }, "Sample source", picker);
+}
+
 function importFlow() {
+  if (data.importSource === "broker") return [sourcePicker(), ...brokerChecks()];
+  return [sourcePicker(), ...workbookFlow()];
+}
+
+function workbookFlow() {
   const step = data.importStep;
   const steps = h(
     "ol",
@@ -341,7 +394,7 @@ function importFlow() {
   if (step === 1) {
     return [
       steps,
-      h("p", {}, "Sample workbook: sample-trades.xlsx, 4 rows."),
+      h("p", {}, `Sample workbook: sample-trades.xlsx, ${IMPORT_ROWS.length} rows.`),
       table(
         "Sample column mapping",
         [["Spreadsheet column"], ["Divvy field"], ["Example"]],
@@ -353,7 +406,14 @@ function importFlow() {
   if (step === 2) {
     return [
       steps,
-      h("p", {}, `${READY.length} of ${IMPORT_ROWS.length} rows are ready. Duplicates and rows missing a value are left out.`),
+      figures([
+        ["New", String(READY.length)],
+        ["Duplicate", String(counted("Duplicate"))],
+        ["Skipped", String(counted("Skipped"))],
+        ["Needs attention", String(counted("Needs"))],
+        ["New rows value (AUD)", aud(sum(READY.map((r) => r.cents)))],
+      ]),
+      h("p", { class: "note" }, "Workbook total check: sample rows add up to the sheet's own total row."),
       rows(IMPORT_ROWS),
       h(
         "div",
