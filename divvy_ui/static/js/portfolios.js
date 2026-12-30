@@ -1,22 +1,15 @@
 // Saved portfolios, available only when the server was started with a database.
 import { h } from "./dom.js";
 import { toast } from "./layers.js";
-import { review } from "./previews.js";
 import { currentInputs, markSaved, openPortfolio, showPortfolio } from "./reports.js";
+import { errorBox, post, review } from "./ui.js";
 
-async function call(action, extra = {}) {
-  const response = await fetch("/api/portfolios", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, ...extra }),
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || "The portfolio request failed");
-  return payload;
-}
+const call = (action, extra = {}) => post("/api/portfolios", { action, ...extra });
 
 export function createPortfolios({ onChange }) {
-  let available = false;
+  // loading, ready, off (no database) or offline.
+  let status = "loading";
+  let reason = "";
   let list = [];
   let problem = "";
 
@@ -103,6 +96,16 @@ export function createPortfolios({ onChange }) {
   }
 
   function render(root) {
+    if (status !== "ready") {
+      root.setAttribute("aria-busy", String(status === "loading"));
+      root.replaceChildren(
+        ...[
+          status === "loading" ? h("p", { class: "preview-empty", role: "status" }, "Loading…") : errorBox({ message: reason }),
+          status === "offline" && h("button", { type: "button", class: "button", onclick: () => start() }, "Try again"),
+        ].filter(Boolean),
+      );
+      return;
+    }
     const current = openPortfolio();
     const input = h("input", { id: "owner-name", maxlength: "80", autocomplete: "off" });
     root.setAttribute("aria-busy", "false");
@@ -141,20 +144,20 @@ export function createPortfolios({ onChange }) {
     );
   }
 
-  return {
-    available: () => available,
-    render,
-    async start() {
-      try {
-        const found = await call("list");
-        available = found.available;
-        list = found.portfolios;
-      } catch {
-        available = false;
-      }
-      const selected = list.find((p) => p.selected);
-      if (selected) await open(selected.id, false);
-      else onChange();
-    },
-  };
+  async function start() {
+    try {
+      const found = await call("list");
+      status = found.available ? "ready" : "off";
+      reason = found.reason || "";
+      list = found.portfolios;
+    } catch (error) {
+      status = "offline";
+      reason = error.message;
+    }
+    const selected = list.find((p) => p.selected);
+    if (selected && !openPortfolio()) await open(selected.id, false);
+    else onChange();
+  }
+
+  return { state: () => status, reason: () => reason, render, start };
 }

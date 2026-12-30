@@ -7,8 +7,10 @@ import csv
 import hashlib
 import io
 import json
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from itertools import pairwise
 from pathlib import Path
 
 from divvy_ui.csv_import import REQUIRED_COLUMNS, validate_csv_text
@@ -28,6 +30,8 @@ SKIP_SIDES = {
 }
 TRADE_TYPES = ("Buy", "Sell")
 US_MARKETS = {"US", "USA", "NASDAQ", "NYSE", "NYSEARCA"}
+# A second reference the user confirmed for a fill that is already recorded.
+ALIAS = "\x1f"
 
 ALIASES = {
     "date": (
@@ -319,7 +323,43 @@ def default_market_currency(fmt, market, currency):
     return market, currency
 
 
-def trades(path, fmt="auto", user_map=None, default_fx=None, default_currency=None):
+def split_suspects(path, fmt="auto", user_map=None):
+    """Rows where an unquoted thousands separator may have shifted the columns.
+
+    "1,250.00" with a trailing field missing keeps the column count, so it shows
+    up only as a short integer followed by exactly three digits.
+    """
+    first = Path(path).read_text(encoding="utf-8-sig").partition("\n")[0]
+    headers, rows = read_rows(path)
+    detected = detect_format(headers) if fmt == "auto" else fmt
+    if detected == "divvy" or "," not in first:
+        return {}
+    mapping = resolve_mapping(detected, headers, user_map or {})
+    numeric = {
+        mapping[field]: field
+        for field in ("qty", "price", "brokerage", "fx_rate")
+        if field in mapping
+    }
+    suspects = {}
+    for line, raw in rows:
+        for left, right in pairwise(headers):
+            if left not in numeric or right not in numeric:
+                continue
+            head = raw[left].lstrip("$-")
+            tail = raw[right]
+            tail_pattern = r"\d{3}" if numeric[left] == "qty" else r"\d{3}(\.\d*)?"
+            if re.fullmatch(r"\d{1,3}", head) and re.fullmatch(tail_pattern, tail):
+                suspects[line] = (
+                    f"{left} {raw[left]!r} then {right} {tail!r} may be one number "
+                    "split by an unquoted thousands separator"
+                )
+                break
+    return suspects
+
+
+def trades(
+    path, fmt="auto", user_map=None, default_fx=None, default_currency=None, say=print
+):
     headers, rows = read_rows(path)
     detected = detect_format(headers) if fmt == "auto" else fmt
     if detected not in FORMATS or detected == "auto":
@@ -345,7 +385,7 @@ def trades(path, fmt="auto", user_map=None, default_fx=None, default_currency=No
         except ValueError as exc:
             raise ValueError(f"{location}: {exc}") from exc
         if side is None:
-            print(f"{location}: skipped non-trade activity")
+            say(f"{location}: skipped non-trade activity")
             continue
         market, currency = default_market_currency(
             detected,
@@ -406,37 +446,76 @@ def terms(row):
     return fee, fee_currency, fx
 
 
-def match_fills(fills, held, known):
+def match_fills(fills, held, known, decisions=None, questions=None, say=print):
     """Split the file fills of one trade into new ones and ones already held.
 
     ``held`` is the terms of each matching ledger row and ``known`` the broker
     references already recorded against them; ``known`` is updated in place.
+    A fill whose unrecorded reference matches a held row could be that row
+    under another reference, or a second execution. It is neither booked nor
+    dropped until ``decisions`` says ``new`` or ``same``.
     """
+    decisions = decisions or {}
+    questions = [] if questions is None else questions
     if not held:
         known.clear()
-    if len(held) < len(known) and any(fill[2] in known for fill in fills):
+    claimed = sum(not ref.startswith(ALIAS) for ref in known)
+    if len(held) < claimed and any(fill[2] in known for fill in fills):
         raise ValueError(
             "ambiguous: the ledger holds fewer of these fills than were imported; "
             "remove the rest too, or import to a new ledger"
         )
     pool = list(held)
-    unclaimed = len(held) - len(known)
     unmatched = []
-    for fill in sorted(fills, key=lambda item: item[2] not in known):
-        _, row, ref = fill
+    forced = []
+    ordered = sorted(
+        fills,
+        key=lambda item: 0 if item[2] in known else 1 if ALIAS + item[2] in known else 2,
+    )
+    for fill in ordered:
+        location, row, ref = fill
+        mine = terms(row)
+        if ref and ALIAS + ref in known:
+            if mine in pool:
+                pool.remove(mine)
+            say("duplicate skipped")
+            continue
         recorded = ref in known
-        if (recorded or not ref or unclaimed > 0) and terms(row) in pool:
-            pool.remove(terms(row))
-            if ref and not recorded:
+        if ref and not recorded and mine in held:
+            if mine not in pool:
+                # The held row is already listed in this file under its own
+                # reference, so this is a separate fill.
+                unmatched.append(fill)
+                continue
+            answer = decisions.get(int(location.split()[1]))
+            if answer == "same":
+                pool.remove(mine)
+                known.add(ALIAS + ref if claimed >= len(held) else ref)
+                claimed = min(claimed + 1, len(held))
+                say("duplicate skipped")
+            elif answer == "new":
                 known.add(ref)
-                unclaimed -= 1
-            print("duplicate skipped")
+                claimed += 1
+                forced.append(fill)
+            else:
+                questions.append(
+                    {
+                        "row": int(location.split()[1]),
+                        "choices": ["new", "same"],
+                        "reason": f"the ledger already holds this trade, but not under "
+                        f"reference {ref!r}",
+                    }
+                )
+            continue
+        if (recorded or not ref) and mine in pool:
+            pool.remove(mine)
+            say("duplicate skipped")
         else:
             unmatched.append(fill)
-    new = []
+    new = list(forced)
     for fill in unmatched:
         ref = fill[2]
-        if ref in known or (unclaimed > 0 if ref else pool):
+        if ref in known or (pool and (not ref or len(held) > claimed)):
             raise ValueError("duplicate with conflicting fees or FX")
         if ref:
             known.add(ref)
@@ -469,8 +548,19 @@ def preview(
     default_fx=None,
     default_currency=None,
     refs=None,
+    decisions=None,
+    report=None,
+    say=print,
 ):
+    """Return the ledger bytes after importing ``source``; write nothing.
+
+    ``report``, if given, is filled with ``rows`` and unanswered ``questions``;
+    otherwise an unanswered question is an error.
+    """
     refs = {} if refs is None else refs
+    decisions = decisions or {}
+    questions = []
+    status = {}
     text = original.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text))
     fields = reader.fieldnames or list(REQUIRED_COLUMNS)
@@ -488,13 +578,33 @@ def preview(
     lines = {}
     errors = []
     count = 0
+    suspects = None
     for location, row, ref, line in trades(
-        source, fmt, user_map, default_fx, default_currency
+        source, fmt, user_map, default_fx, default_currency, say
     ):
         count += 1
+        if suspects is None:
+            suspects = split_suspects(source, fmt, user_map) if line else {}
+        number_ = int(location.split()[1])
+        status[number_] = {**row, "row": number_, "status": "duplicate"}
+        if number_ in suspects:
+            answer = decisions.get(number_)
+            if answer == "reject":
+                status[number_]["status"] = "rejected"
+                continue
+            if answer != "separate":
+                status[number_]["status"] = "undecided"
+                questions.append(
+                    {
+                        "row": number_,
+                        "choices": ["separate", "reject"],
+                        "reason": suspects[number_],
+                    }
+                )
+                continue
         fee = row.get("brokerage", "")
         fx = row.get("fx_rate", "")
-        print(
+        say(
             location,
             row["date"],
             row["type"],
@@ -558,7 +668,7 @@ def preview(
                     raise ValueError(
                         f"ambiguous: reference {ref!r} is on two different rows"
                     )
-                print("duplicate skipped (repeated line)")
+                say("duplicate skipped (repeated line)")
                 continue
             fills = groups.setdefault(key, [])
             # Every row of a Divvy ledger is its own fill. In a broker file only
@@ -578,7 +688,12 @@ def preview(
     for key, fills in groups.items():
         known = set(refs.get(key, ()))
         try:
-            added.update(f[0] for f in match_fills(fills, held.get(key, []), known))
+            added.update(
+                f[0]
+                for f in match_fills(
+                    fills, held.get(key, []), known, decisions, questions, say
+                )
+            )
         except ValueError as exc:
             errors.append(f"{fills[0][0]}: {exc}")
         if known:
@@ -597,12 +712,30 @@ def preview(
             errors.append(f"{location}: {exc}")
             continue
         if market != row["market"]:
-            print(f"{location}: recorded as market {market} to match {row['code']}")
+            say(f"{location}: recorded as market {market} to match {row['code']}")
             row["market"] = market
         pending.append(row)
+        status[int(location.split()[1])] = {
+            **row,
+            "row": int(location.split()[1]),
+            "status": "new",
+        }
     if errors:
         raise ValueError("\n".join(errors))
-    print(len(pending), "new trades")
+    for question in questions:
+        status[question["row"]]["status"] = "undecided"
+    if report is not None:
+        report["rows"] = [status[key] for key in sorted(status)]
+        report["questions"] = sorted(questions, key=lambda item: item["row"])
+    elif questions:
+        raise ValueError(
+            "\n".join(
+                f"row {q['row']}: ambiguous: {q['reason']}; "
+                f"decide with --decide {q['row']}={'|'.join(q['choices'])}"
+                for q in questions
+            )
+        )
+    say(len(pending), "new trades")
     if not pending:
         return original
     separator = b"\n" if original and not original.endswith((b"\n", b"\r")) else b""
@@ -617,6 +750,7 @@ def run(
     mapping=None,
     fx=None,
     currency=None,
+    decisions=None,
 ):
     destination = Path(destination)
     if destination.suffix.lower() != ".csv" or destination.is_symlink():
@@ -650,6 +784,7 @@ def run(
         default_fx=fx,
         default_currency=currency,
         refs=refs,
+        decisions=decisions,
     )
     if action != "commit":
         return
@@ -682,7 +817,20 @@ def main():
         "--currency",
         help="Trade currency when the file has no currency column",
     )
+    parser.add_argument(
+        "--decide",
+        action="append",
+        default=[],
+        metavar="ROW=ANSWER",
+        help="Answer an ambiguous row: new, same, separate or reject (repeatable)",
+    )
     args = parser.parse_args()
+    decisions = {}
+    for item in args.decide:
+        row, _, answer = item.partition("=")
+        if not row.isdigit() or answer not in ("new", "same", "separate", "reject"):
+            parser.error("--decide takes ROW=new|same|separate|reject")
+        decisions[int(row)] = answer
     if (args.action == "undo") != (args.source is None):
         parser.error("Supply a CSV only for preview or commit")
     try:
@@ -694,6 +842,7 @@ def main():
             mapping=args.mapping,
             fx=args.fx,
             currency=args.currency,
+            decisions=decisions,
         )
     except (ValueError, OSError, KeyError, InvalidOperation) as exc:
         parser.error(str(exc))

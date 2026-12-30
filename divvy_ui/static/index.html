@@ -43,7 +43,7 @@
       <h2 class="rail-heading" id="portfolio-heading">Portfolio</h2>
       <ul class="nav-list" aria-labelledby="portfolio-heading">
         <li><a class="nav" href="#/holdings" data-view="holdings" title="Holdings"><span data-icon="holdings"></span><span class="nav-label">Holdings</span><span class="count" data-count="holdings"></span></a></li>
-        <li><a class="nav" href="#/performance" data-view="performance" title="Performance (preview)"><span data-icon="cgt"></span><span class="nav-label">Performance</span><span class="nav-tag">Preview</span></a></li>
+        <li><a class="nav" href="#/performance" data-view="performance" title="Performance"><span data-icon="cgt"></span><span class="nav-label">Performance</span></a></li>
         <li><a class="nav" href="#/cgt" data-view="cgt" title="CGT summary"><span data-icon="cgt"></span><span class="nav-label">CGT summary</span><span class="count" data-count="cgt"></span></a></li>
         <li><a class="nav" href="#/historical" data-view="historical" title="Historical cost"><span data-icon="historical"></span><span class="nav-label">Historical cost</span></a></li>
         <li><a class="nav" href="#/eofy" data-view="eofy" title="EOFY labels"><span data-icon="eofy"></span><span class="nav-label">EOFY labels</span></a></li>
@@ -51,10 +51,10 @@
 
       <h2 class="rail-heading" id="records-heading">Records</h2>
       <ul class="nav-list" aria-labelledby="records-heading">
-        <li><a class="nav" href="#/import" data-view="import" title="Import (preview)"><span data-icon="inbox"></span><span class="nav-label">Import</span><span class="nav-tag">Preview</span></a></li>
-        <li><a class="nav" href="#/review" data-view="review" title="Review (preview)"><span data-icon="check"></span><span class="nav-label">Review</span><span class="nav-tag">Preview</span></a></li>
-        <li><a class="nav" href="#/cash" data-view="cash" title="Cash (preview)"><span data-icon="holdings"></span><span class="nav-label">Cash</span><span class="nav-tag">Preview</span></a></li>
-        <li><a class="nav" href="#/portfolios" data-view="portfolios" title="Portfolios (preview)"><span data-icon="project"></span><span class="nav-label">Portfolios</span><span class="nav-tag">Preview</span></a></li>
+        <li><a class="nav" href="#/import" data-view="import" title="Import"><span data-icon="inbox"></span><span class="nav-label">Import</span></a></li>
+        <li><a class="nav" href="#/review" data-view="review" title="Review"><span data-icon="check"></span><span class="nav-label">Review</span></a></li>
+        <li><a class="nav" href="#/cash" data-view="cash" title="Cash"><span data-icon="holdings"></span><span class="nav-label">Cash</span></a></li>
+        <li><a class="nav" href="#/portfolios" data-view="portfolios" title="Portfolios"><span data-icon="project"></span><span class="nav-label">Portfolios</span></a></li>
       </ul>
 
       <ul class="nav-list rail-foot">
@@ -76,20 +76,8 @@
 
         <section id="task-view" aria-labelledby="view-title"></section>
 
-        <section id="preview-view" aria-labelledby="view-title" hidden>
-          <div class="preview-notice" role="note">
-            <p><strong>Synthetic preview.</strong> Sample data only. Nothing here is saved or changes your records. <span id="preview-reason"></span></p>
-            <label class="field">Preview state
-              <select id="preview-state">
-                <option value="sample">Sample data</option>
-                <option value="long">Long amounts</option>
-                <option value="loading">Loading</option>
-                <option value="empty">Empty</option>
-                <option value="error">Error</option>
-              </select>
-            </label>
-          </div>
-          <div id="preview-body" tabindex="-1"></div>
+        <section id="workspace-view" aria-labelledby="view-title" hidden>
+          <div id="workspace-body" tabindex="-1"></div>
         </section>
 
         <div id="report-area" hidden>
@@ -220,6 +208,7 @@
               </dl>
               <p class="note">Not tax advice. Distribution gains from AMMA statements are still entered separately, as in the CLI calculator.</p>
             </div>
+            <div id="eofy-income" hidden></div>
           </section>
         </div>
       </div>

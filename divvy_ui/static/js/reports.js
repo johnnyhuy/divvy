@@ -244,6 +244,26 @@ function fillCgt(report) {
   });
 }
 
+/** Income register totals belong to a saved portfolio, not to the loaded CSV. */
+function fillIncome() {
+  const box = document.getElementById("eofy-income");
+  const totals = state.portfolio?.income_totals;
+  box.hidden = !totals;
+  if (!totals) return;
+  const list = document.createElement("dl");
+  list.className = "figures";
+  [
+    ["Franked", "franked"],
+    ["Unfranked", "unfranked"],
+    ["Franking credits", "franking_credit"],
+    ["Foreign income", "foreign_income"],
+    ["Other income", "other_income"],
+    ["Taxable income", "taxable_income"],
+  ].forEach(([label, key]) => addFigure(list, `${label} (AUD)`, totals[key]));
+  const heading = h("h2", {}, `Saved income, FY${state.portfolio.fy}`);
+  box.replaceChildren(heading, list);
+}
+
 function fillEofy(report) {
   const empty = document.getElementById("eofy-empty");
   const body = document.getElementById("eofy-body");
@@ -325,6 +345,7 @@ function render(report) {
   fillCgt(report);
   fillEofy(report);
   fillHistorical(report);
+  fillIncome();
   labelCells();
   listeners.forEach((listener) => listener(report));
 }
@@ -470,6 +491,7 @@ export async function showPortfolio(portfolio) {
 /** A save succeeded: what is on screen is now what is stored. */
 export function markSaved(portfolio) {
   state.portfolio = portfolio;
+  fillIncome();
   listeners.forEach((listener) => listener(state.report));
 }
 

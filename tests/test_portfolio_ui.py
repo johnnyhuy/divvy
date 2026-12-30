@@ -147,8 +147,7 @@ def go(page, route):
 
 def test_portfolio_flow_review_save_reload_undo(screen):
     page = screen
-    body = page.locator("#preview-body")
-    expect(page.locator("#preview-view .preview-notice")).to_be_hidden()
+    body = page.locator("#workspace-body")
     expect(body).to_contain_text("No portfolios yet")
     for owner in ["Example Person", "Example Trust"]:
         body.get_by_label("Owner").fill(owner)
@@ -194,7 +193,7 @@ def test_portfolio_flow_review_save_reload_undo(screen):
 
 
 def create_and_open(page, owner):
-    body = page.locator("#preview-body")
+    body = page.locator("#workspace-body")
     body.get_by_label("Owner").fill(owner)
     body.get_by_role("button", name="Create portfolio").click()
     body.get_by_role("button", name=f"Open {owner}").click()
@@ -211,7 +210,7 @@ def load_demo_then_return(page):
 def test_switching_with_unsaved_trades_asks_first(screen):
     page = screen
     create_and_open(page, "Example Person")
-    body = page.locator("#preview-body")
+    body = page.locator("#workspace-body")
     body.get_by_label("Owner").fill("Example Trust")
     body.get_by_role("button", name="Create portfolio").click()
     load_demo_then_return(page)
@@ -241,14 +240,14 @@ def test_failed_save_shows_an_error_and_no_success(screen):
     page.route("**/api/portfolios", fail_saves)
     page.get_by_role("button", name="Save to Example Person").click()
     page.locator("#review-dialog").get_by_role("button", name="Save trades").click()
-    expect(page.locator("#preview-body [role=alert]").first).to_contain_text("Disk is full")
+    expect(page.locator("#workspace-body [role=alert]").first).to_contain_text("Disk is full")
     expect(page.locator("#toast-stack")).not_to_contain_text("Saved to")
     expect(page.locator("#context")).to_contain_text("unsaved")
 
 
 def test_undo_after_switching_only_touches_the_portfolio_that_was_saved(screen):
     page = screen
-    body = page.locator("#preview-body")
+    body = page.locator("#workspace-body")
     body.get_by_label("Owner").fill("Example Trust")
     body.get_by_role("button", name="Create portfolio").click()
     expect(body.get_by_role("button", name="Open Example Trust")).to_be_visible()

@@ -160,36 +160,44 @@ th:last-child, td:last-child { padding-right: 0; }
 tbody tr:hover { background: var(--rail); }
 #historical-download { margin: 4px 0 6px; }
 
-/* Context, previews and drill-down */
+/* Context, saved-portfolio screens and drill-down */
 .context { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 10px; font-size: 13px; }
 .context div { display: flex; gap: 6px; min-width: 0; }
 .context dt { color: var(--muted); }
 .context dd { font-weight: 650; overflow-wrap: anywhere; }
 .status.busy { background: var(--rail); color: var(--muted); }
-.figures dd { overflow-wrap: anywhere; }
+.figures dt, .figures dd { overflow-wrap: anywhere; }
+#workspace-body > *, .checkline { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .figures div { min-width: 0; }
 .drill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; color: var(--accent); font-weight: 650; }
 .drill::after { content: "+"; width: 1em; color: var(--muted); }
 .drill[aria-expanded="true"]::after { content: "−"; }
 tr.parcels li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 4px 0 4px 16px; color: var(--muted); font-size: 13px; }
 tr.parcels li .num { margin-left: auto; }
-.preview-notice { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 20px; padding: 12px 14px; border: 1px dashed var(--warn); border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); }
-.preview-notice p { flex: 1 1 320px; }
-#preview-body { display: grid; gap: 14px; justify-items: start; }
-#preview-body > :is(.table-wrap, .figures, .queue, .status, .steps, .inline-form) { justify-self: stretch; }
-#preview-body:focus { outline: none; }
-#preview-body h2 { font-size: 16px; }
+#workspace-body { display: grid; gap: 14px; justify-items: start; }
+#workspace-body > :is(.table-wrap, .figures, .queue, .status, .steps, .inline-form) { justify-self: stretch; }
+#workspace-body:focus { outline: none; }
+#workspace-body h2 { font-size: 16px; }
 .preview-empty { justify-self: stretch; padding: 56px 16px; text-align: center; color: var(--muted); }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap; }
 .tag.ok { background: var(--accent-soft); color: var(--accent-strong); }
 .tag.warn { background: var(--warn-soft); color: var(--warn); }
-.nav-tag { color: var(--muted); font-size: 11px; }
 .queue li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .queue-what { display: flex; flex: 1 1 260px; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .queue-amount { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .steps { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-bottom: 10px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .steps [aria-current="step"] { color: var(--ink); font-weight: 700; }
 .inline-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.field-grid.wide { justify-self: stretch; margin: 0; }
+.question, .commit, .file-field { display: grid; gap: 8px; justify-items: start; justify-self: stretch; }
+.file-title { color: var(--muted); font-size: 12px; font-weight: 600; }
+.file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+.checkline { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+#eofy-income h2 { margin-top: 24px; font-size: 16px; }
+.holding-detail { margin-top: 6px; min-width: 230px; color: var(--muted); font-size: 13px; }
+.holding-detail div { display: flex; justify-content: space-between; gap: 16px; }
+#workspace-body li { overflow-wrap: anywhere; }
+input[type="file"] { max-width: 100%; }
 .review-lines { margin: 12px 0; font-variant-numeric: tabular-nums; }
 .review-lines div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .review-lines dt { color: var(--muted); }

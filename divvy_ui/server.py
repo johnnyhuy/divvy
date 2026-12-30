@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from cgt import AmountError, TradeError
-from divvy_ui import ai, portfolio_routes
+from divvy_ui import ai, portfolio_routes, workflows
 from divvy_ui.csv_import import (
     MAX_CSV_BYTES,
     CsvImportError,
@@ -45,9 +45,13 @@ ALLOWED_STATIC = {
         for name in (
             "ai",
             "dom",
-            "money",
+            "cash",
+            "import",
+            "performance",
             "portfolios",
-            "previews",
+            "reviewqueue",
+            "ui",
+            "workspace",
             "editor",
             "layers",
             "palette",
@@ -206,14 +210,23 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             raise UiRequestError(400, str(exc)) from exc
         self._send_json(200, result)
 
-    def _read_json(self):
+    def _handle_workspace(self):
+        self._require_same_origin()
+        data = self._read_json(workflows.MAX_BODY_BYTES)
+        try:
+            result = workflows.handle(self.server.portfolios, data)
+        except workflows.WorkflowError as exc:
+            raise UiRequestError(exc.status, exc.message, exc.errors) from exc
+        self._send_json(200, result)
+
+    def _read_json(self, limit=MAX_CSV_BYTES + 4096):
         length_raw = self.headers.get("Content-Length", "0")
         try:
             length = int(length_raw)
         except ValueError as exc:
             raise UiRequestError(400, "Invalid Content-Length") from exc
-        if length < 0 or length > MAX_CSV_BYTES + 4096:
-            raise UiRequestError(413, "Request body is too large for a local CSV import")
+        if length < 0 or length > limit:
+            raise UiRequestError(413, "Request body is too large for a local import")
         raw = self.rfile.read(length) if length else b""
         if not raw:
             raise UiRequestError(400, "Request body is empty")
@@ -293,6 +306,9 @@ class LocalUiHandler(BaseHTTPRequestHandler):
                 return
             if parsed.path == "/api/portfolios":
                 self._handle_portfolios()
+                return
+            if parsed.path == "/api/workspace":
+                self._handle_workspace()
                 return
             if parsed.path != "/api/report":
                 raise UiRequestError(404, "Not found")

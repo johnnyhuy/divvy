@@ -4,14 +4,14 @@ import { createEditor } from "./js/editor.js";
 import { setDrawer, wireDrawer } from "./js/layers.js";
 import { createPalette } from "./js/palette.js";
 import { toISO } from "./js/quickadd.js";
-import { PREVIEW_VIEWS, previewOwner, redrawPreview, showPreview, wirePreviews } from "./js/previews.js";
 import { startReminders } from "./js/reminders.js";
-import { loadDemo, onReport, reportContext, setView } from "./js/reports.js";
+import { loadDemo, onReport, openPortfolio, reportContext, setView } from "./js/reports.js";
 import { createPortfolios } from "./js/portfolios.js";
 import { createSettings, SETTINGS_KEY, wireSettings } from "./js/settings.js";
 import { createHelp, wireShortcuts } from "./js/shortcuts.js";
 import { createStore, KEY, selectView } from "./js/store.js";
 import { createTaskViews } from "./js/tasks.js";
+import { createWorkspace, SCREENS } from "./js/workspace.js";
 
 const REPORTS = { holdings: "Holdings", cgt: "CGT summary", historical: "Historical cost", eofy: "EOFY labels" };
 const TASKS = { inbox: "Inbox", today: "Today", upcoming: "Upcoming" };
@@ -49,7 +49,7 @@ const palette = createPalette({
   openTask,
   actions: () => [
     { label: "Add task", hint: "Q", icon: "add", run: () => views.add() },
-    ...Object.entries({ ...TASKS, ...REPORTS, ...PREVIEW_VIEWS }).map(([view, name]) => ({
+    ...Object.entries({ ...TASKS, ...REPORTS, ...SCREENS }).map(([view, name]) => ({
       label: `Go to ${name}`,
       icon: ICONS[view] || view,
       run: () => go(view),
@@ -70,7 +70,7 @@ const palette = createPalette({
 
 function readRoute() {
   const [view, id] = location.hash.replace(/^#\/?/, "").split("/");
-  if (REPORTS[view] || PREVIEW_VIEWS[view]) return { view, projectId: null };
+  if (REPORTS[view] || SCREENS[view]) return { view, projectId: null };
   if (view === "project" && store.projects().some((p) => p.id === id)) return { view, projectId: id };
   return { view: TASKS[view] ? view : "today", projectId: null };
 }
@@ -107,11 +107,11 @@ function renderChrome() {
   });
 
   const project = store.projects().find((p) => p.id === route.projectId);
-  const name = project?.name || TASKS[route.view] || REPORTS[route.view] || PREVIEW_VIEWS[route.view];
+  const name = project?.name || TASKS[route.view] || REPORTS[route.view] || SCREENS[route.view];
   $("#view-title").textContent = name;
   $("#topbar-title").textContent = name;
   document.title = `${name} – divvy`;
-  const financial = REPORTS[route.view] || PREVIEW_VIEWS[route.view];
+  const financial = REPORTS[route.view] || SCREENS[route.view];
   const count = financial ? 0 : selectView(tasks, route.view, today, route.projectId).length;
   const open = count ? `${count} open ${count === 1 ? "task" : "tasks"}` : "";
   $("#view-sub").textContent =
@@ -121,11 +121,8 @@ function renderChrome() {
 }
 
 function renderContext() {
-  const preview = PREVIEW_VIEWS[route.view];
-  const live = route.view === "portfolios" && portfolios.available();
-  const items = preview && !live
-    ? [["Portfolio", previewOwner()], ["Period", "FY2026, 1 Jul 2025 to 30 Jun 2026"], ["Currency", "AUD unless shown"]]
-    : (REPORTS[route.view] || live) && reportContext();
+  // Saved-portfolio screens show a context only once a portfolio is open.
+  const items = (REPORTS[route.view] || (SCREENS[route.view] && openPortfolio())) && reportContext();
   $("#context").hidden = !items;
   $("#context").replaceChildren(...(items || []).map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))));
 }
@@ -134,12 +131,13 @@ function showRoute() {
   route = readRoute();
   const report = Boolean(REPORTS[route.view]);
   $("#report-area").hidden = !report;
-  const preview = Boolean(PREVIEW_VIEWS[route.view]);
-  $("#preview-view").hidden = !preview;
-  $("#task-view").hidden = report || preview;
-  $("#page").classList.toggle("wide", report || preview);
+  const screen = Boolean(SCREENS[route.view]);
+  $("#workspace-view").hidden = !screen;
+  $("#task-view").hidden = report || screen;
+  $("#page").classList.toggle("wide", report || screen);
+  if (!screen) workspace.hide();
   if (report) setView(route.view);
-  else if (preview) showPreview(route.view);
+  else if (screen) workspace.show(route.view);
   else views.show(route);
   renderContext();
   renderChrome();
@@ -152,7 +150,7 @@ function showRoute() {
 
 function refresh() {
   if (route.projectId && !store.projects().some((p) => p.id === route.projectId)) return showRoute();
-  if (!REPORTS[route.view] && !PREVIEW_VIEWS[route.view]) views.render();
+  if (!REPORTS[route.view] && !SCREENS[route.view]) views.render();
   renderChrome();
 }
 
@@ -174,15 +172,15 @@ onReport((report) => {
   $('[data-count="holdings"]').textContent = report?.holding_count || "";
   $('[data-count="cgt"]').textContent = report?.eofy.disposal_count || "";
   renderContext();
-  if (route.view === "portfolios") redrawPreview();
+  workspace.render();
 });
 const portfolios = createPortfolios({
   onChange: () => {
     renderContext();
-    redrawPreview();
+    workspace.render();
   },
 });
-wirePreviews({ onChange: renderContext, portfolios });
+const workspace = createWorkspace({ portfolios });
 
 store.subscribe(refresh);
 const remind = startReminders({ store, getSettings: settings.get, storage, openTask });

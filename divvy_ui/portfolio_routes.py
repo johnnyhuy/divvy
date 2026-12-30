@@ -64,7 +64,9 @@ def _act(store, data):
     elif action != "load":
         raise PortfolioError(400, "Unknown portfolio action")
     inputs = current.inputs
+    income = inputs.calculate()["income"]
     return {
+        "income_totals": {name: f"{amount:.2f}" for name, amount in income.items()},
         "id": current.id,
         "owner": current.owner,
         "revision": current.revision,

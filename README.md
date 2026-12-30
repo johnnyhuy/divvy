@@ -148,10 +148,25 @@ one market when matching, and new rows take the label the ledger
 already uses for that code. Split rows are accepted only from a
 `divvy` ledger.
 
+A row is neither booked nor dropped until you answer it in two cases:
+
+- its reference is new but the ledger already holds the same trade. It may
+  be that trade under a second reference scheme, one you entered by hand, or
+  a second execution. Answer `--decide ROW=same` or `--decide ROW=new`.
+- a short integer is followed by exactly three digits, which is how an
+  unquoted `1,250.00` with a missing last field looks. Answer
+  `--decide ROW=separate` or `--decide ROW=reject`.
+
+A row without a reference that matches a held trade is still skipped as a
+duplicate, so give each fill a reference if you can have identical fills.
+Broker presets are built from synthetic samples and are not verified against
+current broker exports: check the preview. Undo reverses only the last
+commit, and only while the ledger is unchanged.
+
 Keep the adjacent `.csv.broker-undo` receipt and `.csv.broker-refs`
 file private. The second records which references are already in the
-ledger, so keep it next to the ledger: without it an identical fill in
-a later statement looks like the one already held.
+ledger, so keep it next to the ledger: without it every matching row has to
+be answered again.
 
 ## CSV input
 

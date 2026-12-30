@@ -1,9 +1,7 @@
-"""Financial flows: context, drill-down, states, previews, contrast and layout.
+"""Financial flows: context, drill-down, states, contrast and layout.
 
 Synthetic data only, desktop and mobile Chromium.
 """
-
-import re
 
 import pytest
 from test_ui_tasks import DEMO, base_url, browser, expect, make_page, shot  # noqa: F401  (shared helpers)  # noqa: F401  (fixtures)
@@ -13,7 +11,6 @@ SIZES = {
     "mobile": {"viewport": {"width": 390, "height": 844}, "has_touch": True},
 }
 REAL = ["holdings", "cgt", "historical", "eofy"]
-PREVIEWS = ["import", "performance", "review", "cash", "portfolios"]
 
 
 @pytest.fixture(params=SIZES)
@@ -120,149 +117,6 @@ def test_clearing_trades_can_be_undone(screen):
     expect(rows).to_have_count(count)
 
 
-@pytest.mark.parametrize("route", PREVIEWS)
-def test_previews_are_labelled_and_never_write(screen, route):
-    page = screen(route)
-    writes = []
-    page.on("request", lambda r: r.method != "GET" and writes.append(r.url))
-    notice = page.locator("#preview-view .preview-notice")
-    expect(notice).to_contain_text("Synthetic preview")
-    expect(notice).to_contain_text("Nothing here is saved")
-    expect(page.locator("#context")).to_contain_text("Sample portfolio")
-    expect(page.locator("#context")).to_contain_text("AUD")
-    assert_no_page_overflow(page)
-    shot(page, f"align-{page.size_name}-preview-{route}")
-    state = page.get_by_label("Preview state")
-    for value, text in [("loading", "Loading"), ("empty", "Nothing"), ("error", "Error")]:
-        state.select_option(value)
-        expect(page.locator("#preview-body")).to_contain_text(text)
-        assert_no_page_overflow(page)
-    page.get_by_role("button", name="Try again").click()
-    expect(state).to_have_value("sample")
-    assert not writes, writes
-
-
-def test_review_queue_confirm_correct_dismiss_undo(screen):
-    page = screen("review")
-    pending = page.locator("#preview-body [data-entry]")
-    start = pending.count()
-    assert start >= 3
-    confirm = pending.first.get_by_role("button", name=re.compile("^Confirm"))
-    confirm.click()
-    dialog = page.locator("#review-dialog")
-    expect(dialog).to_be_visible()
-    expect(dialog).to_contain_text("AUD")
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-    expect(confirm).to_be_focused()
-    expect(pending).to_have_count(start)
-
-    confirm.click()
-    dialog.get_by_role("button", name="Confirm in preview").click()
-    expect(pending).to_have_count(start - 1)
-    expect(page.locator("#toast-stack")).to_contain_text("Preview only")
-    page.get_by_role("button", name="Undo").click()
-    expect(pending).to_have_count(start)
-
-    pending.first.get_by_role("button", name=re.compile("^Correct")).click()
-    dialog.get_by_label("Amount (AUD)").fill("abc")
-    dialog.get_by_role("button", name="Apply correction in preview").click()
-    expect(dialog).to_contain_text("Enter an amount")
-    dialog.get_by_label("Amount (AUD)").fill("1234.50")
-    dialog.get_by_role("button", name="Apply correction in preview").click()
-    expect(pending.first).to_contain_text("$1,234.50")
-
-    pending.first.get_by_role("button", name=re.compile("^Dismiss")).click()
-    expect(pending).to_have_count(start - 1)
-    page.get_by_role("button", name="Undo").click()
-    expect(pending).to_have_count(start)
-
-
-def test_import_preview_reviews_before_commit(screen):
-    page = screen("import")
-    body = page.locator("#preview-body")
-    body.get_by_role("button", name="Review rows").click()
-    for text in ["Ready", "Duplicate", "Needs a currency", "Fee"]:
-        expect(body).to_contain_text(text)
-    body.get_by_role("button", name="Review commit").click()
-    dialog = page.locator("#review-dialog")
-    expect(dialog).to_contain_text("Total")
-    expect(dialog).to_contain_text("AUD")
-    dialog.get_by_role("button", name="Commit in preview").click()
-    expect(body).to_contain_text("Preview only")
-    expect(body).not_to_contain_text("Imported successfully")
-    body.get_by_role("button", name="Undo commit").click()
-    expect(body.get_by_role("button", name="Review commit")).to_be_visible()
-
-
-def test_cash_preview_discrepancies_and_reversal(screen):
-    page = screen("cash")
-    body = page.locator("#preview-body")
-    for text in ["Matched", "Missing", "Mismatch", "Unexpected", "AUD", "USD"]:
-        expect(body).to_contain_text(text)
-    balance = page.locator("[data-balance='Broker AUD']")
-    before = balance.inner_text()
-    body.get_by_role("button", name=re.compile("^Reverse")).first.click()
-    dialog = page.locator("#review-dialog")
-    expect(dialog).to_contain_text("cannot be undone")
-    dialog.get_by_role("button", name="Reverse in preview").click()
-    expect(balance).not_to_have_text(before)
-    expect(page.locator("#toast-stack")).to_contain_text("Preview only")
-    expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
-
-
-def test_broker_csv_preview_lists_skips_changes_and_row_errors(screen):
-    page = screen("import")
-    body = page.locator("#preview-body")
-    body.get_by_label("Sample source").select_option("broker")
-    for text in ["Skipped", "US to NASDAQ", "Two-digit year", "Missing fee", "Ambiguous", "Split", "has not been imported"]:
-        expect(body).to_contain_text(text)
-    expect(body.get_by_role("button", name="Review commit")).to_have_count(0)
-    assert_no_page_overflow(page)
-    shot(page, f"align-{page.size_name}-preview-broker")
-
-
-def test_workbook_preview_reconciles_before_commit(screen):
-    page = screen("import")
-    body = page.locator("#preview-body")
-    body.get_by_role("button", name="Review rows").click()
-    for text in ["New", "Duplicate", "Skipped", "Workbook total check"]:
-        expect(body).to_contain_text(text)
-
-
-def test_performance_preview_shows_annualised_return_and_warnings(screen):
-    page = screen("performance")
-    body = page.locator("#preview-body")
-    for text in ["Annualised return", "First in, first out", "Warning", "SYND.ASX"]:
-        expect(body).to_contain_text(text)
-
-
-def test_portfolio_preview_create_and_select(screen):
-    page = screen("portfolios")
-    body = page.locator("#preview-body")
-    body.get_by_role("button", name="Create portfolio").click()
-    expect(body).to_contain_text("Owner name is required")
-    body.get_by_label("Owner").fill("Example Family Trust")
-    body.get_by_role("button", name="Create portfolio").click()
-    expect(body).to_contain_text("Example Family Trust")
-    body.get_by_role("button", name="View Example Family Trust").click()
-    expect(page.locator("#context")).to_contain_text("Example Family Trust")
-    go(page, "holdings")
-    expect(page.locator("#context")).not_to_contain_text("Example Family Trust")
-
-
-@pytest.mark.parametrize("route", ["performance", "cash", "review"])
-def test_very_long_amounts_stay_on_screen(screen, route):
-    page = screen(route)
-    page.get_by_label("Preview state").select_option("long")
-    long = page.locator("#preview-body").get_by_text("123,456,789,012.34").first
-    expect(long).to_be_visible()
-    box = long.bounding_box()
-    assert box["x"] >= 0 and box["x"] + box["width"] <= page.viewport_size["width"]
-    assert_no_page_overflow(page)
-    shot(page, f"align-{page.size_name}-long-{route}")
-
-
 CONTRAST = """() => {
   const rgb = (value) => {
     const probe = document.createElement("span");
@@ -300,20 +154,3 @@ def test_text_colours_meet_contrast(make_page):  # noqa: F811
 
 def test_demo_file_is_synthetic():
     assert "synthetic" in DEMO.name
-
-
-def test_missing_exchange_rate_needs_a_rate_before_confirming(screen):
-    page = screen("review")
-    entry = page.locator("#preview-body [data-entry]").filter(has_text="Missing exchange rate")
-    confirm = entry.get_by_role("button", name=re.compile("^Confirm"))
-    expect(entry).to_contain_text("USD")
-    expect(confirm).to_be_disabled()
-    entry.get_by_role("button", name=re.compile("^Correct")).click()
-    dialog = page.locator("#review-dialog")
-    dialog.get_by_label("Exchange rate").fill("0")
-    dialog.get_by_role("button", name="Apply correction in preview").click()
-    expect(dialog).to_contain_text("positive rate")
-    dialog.get_by_label("Exchange rate").fill("0.65")
-    dialog.get_by_role("button", name="Apply correction in preview").click()
-    expect(entry).to_contain_text("rate 0.65")
-    expect(confirm).to_be_enabled()
