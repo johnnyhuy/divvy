@@ -6,7 +6,7 @@ from threading import Thread
 
 import pytest
 
-from divvy_ui.server import make_server
+from divvy_ui.server import demo_csv_text, make_server
 
 
 def test_synthetic_demo():
@@ -48,6 +48,47 @@ def test_synthetic_demo():
                     expect(target).to_contain_text(content)
                     if output:
                         page.screenshot(path=Path(output) / f"{view}.png", full_page=True)
+
+                page.locator('[data-view="portfolio"]').click()
+                expect(page.locator("#portfolio-figures")).to_contain_text("$36,980.00")
+                expect(page.locator("#sold-table")).to_contain_text("Partially sold")
+                for dimension, content in [
+                    ("market", "NASDAQ"),
+                    ("sector", "Digital assets"),
+                    ("country", "Unclassified"),
+                    ("group", "Growth"),
+                ]:
+                    for table in ("allocation", "contribution"):
+                        page.locator(f"#{table}-dimension").select_option(dimension)
+                        expect(page.locator(f"#{table}-table")).to_contain_text(content)
+                if output:
+                    page.screenshot(path=Path(output) / "portfolio.png", full_page=True)
+
+                # Demo prices are dropped when the user loads their own trades.
+                page.locator("#csv-file").set_input_files(
+                    files=[{
+                        "name": "synthetic.csv",
+                        "mimeType": "text/csv",
+                        "buffer": demo_csv_text().encode(),
+                    }]
+                )
+                expect(page.locator("#portfolio-notes")).to_contain_text("No price for")
+
+                # The user's own details survive choosing a trades file.
+                page.get_by_role("button", name="Load synthetic demo").click()
+                for selector, text in [
+                    ("#details-file", "market,code,price_aud\nASX,SYNA,20\n"),
+                    ("#csv-file", demo_csv_text()),
+                ]:
+                    with page.expect_response("**/api/report"):
+                        page.locator(selector).set_input_files(
+                            files=[{
+                                "name": "synthetic.csv",
+                                "mimeType": "text/csv",
+                                "buffer": text.encode(),
+                            }]
+                        )
+                expect(page.locator("#value-table")).to_contain_text("$1,200.00")
                 assert not errors, errors
             finally:
                 server.shutdown()

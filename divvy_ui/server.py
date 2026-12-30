@@ -19,11 +19,20 @@ from divvy_ui.csv_import import (
     CsvImportError,
     load_trades_from_csv_text,
 )
+from divvy_ui.portfolio import load_holding_details
 from divvy_ui.report import build_report
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 DEMO_CSV = ROOT / "samples" / "demo-trades.synthetic.csv"
+# Kept in code because the demo trades CSV is the only CSV allowed in git.
+DEMO_DETAILS = (
+    "market,code,sector,country,group,price_aud\n"
+    "ASX,SYNA,Diversified,Australia,Core,15\n"
+    "ASX,SYNB,Financials,Australia,Income,16\n"
+    "NASDAQ,SYNC,Technology,United States,Growth,100\n"
+    "CRYPTO,SYND,Digital assets,,Growth,70000\n"
+)
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 ALLOWED_STATIC = {
@@ -70,9 +79,16 @@ def _parse_decimal_field(raw, name, default):
         raise UiRequestError(400, f"{name} must be a number") from exc
 
 
-def report_from_csv_text(csv_text, fy=2026, prior_losses=Decimal(0), discount=Decimal("0.5")):
+def report_from_csv_text(
+    csv_text,
+    fy=2026,
+    prior_losses=Decimal(0),
+    discount=Decimal("0.5"),
+    details_text=None,
+):
     trades = load_trades_from_csv_text(csv_text)
-    return build_report(trades, fy, prior_losses, discount)
+    details = None if details_text is None else load_holding_details(details_text)
+    return build_report(trades, fy, prior_losses, discount, details)
 
 
 def demo_csv_text():
@@ -113,7 +129,7 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             length = int(length_raw)
         except ValueError as exc:
             raise UiRequestError(400, "Invalid Content-Length") from exc
-        if length < 0 or length > MAX_CSV_BYTES + 4096:
+        if length < 0 or length > 2 * MAX_CSV_BYTES + 4096:
             raise UiRequestError(413, "Request body is too large for a local CSV import")
         raw = self.rfile.read(length) if length else b""
         if not raw:
@@ -158,8 +174,13 @@ class LocalUiHandler(BaseHTTPRequestHandler):
                     },
                 )
                 return
+            if path == "/api/demo-details.csv":
+                self._send(200, DEMO_DETAILS, CONTENT_TYPES[".csv"])
+                return
             if path == "/api/demo":
-                report = report_from_csv_text(demo_csv_text())
+                report = report_from_csv_text(
+                    demo_csv_text(), details_text=DEMO_DETAILS
+                )
                 report["source"] = {
                     "kind": "synthetic-demo",
                     "label": "SYNTHETIC DEMO DATA — not real trades",
@@ -191,7 +212,12 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             discount = _parse_decimal_field(data.get("discount"), "discount", Decimal("0.5"))
             if discount < 0 or discount > 1:
                 raise UiRequestError(400, "discount must be between 0 and 1")
-            report = report_from_csv_text(csv_text, fy, prior_losses, discount)
+            details_text = data.get("details_csv")
+            if details_text is not None and not isinstance(details_text, str):
+                raise UiRequestError(400, "JSON field 'details_csv' must be CSV text")
+            report = report_from_csv_text(
+                csv_text, fy, prior_losses, discount, details_text
+            )
             report["source"] = {
                 "kind": "local-csv",
                 "label": "Imported locally in this browser session",

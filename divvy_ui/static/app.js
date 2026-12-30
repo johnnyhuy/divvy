@@ -1,11 +1,14 @@
 const state = {
   csvText: "",
+  detailsText: "",
+  detailsAreDemo: false,
   report: null,
   sourceKind: "",
 };
 
 const els = {
   file: document.getElementById("csv-file"),
+  detailsFile: document.getElementById("details-file"),
   loadDemo: document.getElementById("load-demo"),
   clearData: document.getElementById("clear-data"),
   recalc: document.getElementById("recalculate"),
@@ -234,6 +237,105 @@ function fillHistorical(report) {
   });
 }
 
+function fillRows(id, rows) {
+  const body = document.querySelector("#" + id + " tbody");
+  body.replaceChildren();
+  rows.forEach((values) => {
+    const tr = document.createElement("tr");
+    values.forEach(([text, numeric]) => {
+      tr.appendChild(cell(text === null ? "—" : text, numeric));
+    });
+    body.appendChild(tr);
+  });
+}
+
+function fillAllocation(portfolio) {
+  const rows = portfolio.allocation[document.getElementById("allocation-dimension").value];
+  fillRows("allocation-table", rows.map((row) => [
+    [row.name],
+    [row.cost_base_display, true],
+    [row.cost_percent, true],
+    [row.market_value_display, true],
+    [row.value_percent, true],
+  ]));
+}
+
+function fillContribution(portfolio) {
+  const rows = portfolio.contribution[document.getElementById("contribution-dimension").value];
+  fillRows("contribution-table", rows.map((row) => [
+    [row.name],
+    [row.realised_display, true],
+    [row.realised_share, true],
+    [row.unrealised_display, true],
+    [row.unrealised_share, true],
+  ]));
+}
+
+function fillPortfolio(report) {
+  const empty = document.getElementById("portfolio-empty");
+  const body = document.getElementById("portfolio-body");
+  const figures = document.getElementById("portfolio-figures");
+  figures.replaceChildren();
+  const portfolio = report && report.portfolio;
+  if (!portfolio || portfolio.warnings.length || report.empty.no_trades) {
+    empty.hidden = false;
+    body.hidden = true;
+    empty.textContent = portfolio && portfolio.warnings.length
+      ? "Resolve engine warnings before viewing the portfolio: " + portfolio.warnings.join("; ")
+      : "Load trades to see allocation, contribution and sold holdings.";
+    return;
+  }
+  empty.hidden = true;
+  body.hidden = false;
+
+  const notes = [];
+  if (portfolio.missing_prices.length) {
+    notes.push("No price for " + portfolio.missing_prices.join(", ") +
+      ". Market value totals and value percentages are left blank.");
+  }
+  if (portfolio.unmatched_details.length) {
+    notes.push("Holding details without trades: " + portfolio.unmatched_details.join(", ") + ".");
+  }
+  document.getElementById("portfolio-notes").textContent = notes.join(" ");
+
+  const totals = portfolio.cost_vs_value.totals;
+  addFigure(figures, "Cost base", totals.cost_base_display);
+  addFigure(figures, "Market value", totals.market_value_display || "—");
+  addFigure(figures, "Unrealised", totals.unrealised_display || "—");
+  addFigure(figures, "Unrealised %", totals.unrealised_percent || "—");
+  fillRows("value-table", portfolio.cost_vs_value.rows.map((row) => [
+    [row.name],
+    [row.qty, true],
+    [row.price_aud, true],
+    [row.cost_base_display, true],
+    [row.market_value_display, true],
+    [row.unrealised_display, true],
+    [row.unrealised_percent, true],
+  ]));
+  fillAllocation(portfolio);
+  fillContribution(portfolio);
+
+  const sold = portfolio.sold.rows;
+  document.getElementById("sold-empty").hidden = sold.length > 0;
+  document.getElementById("sold-table").hidden = sold.length === 0;
+  fillRows("sold-table", sold.map((row) => [
+    [row.name],
+    [row.status],
+    [row.qty_sold, true],
+    [row.qty_remaining, true],
+    [row.cost_base_display, true],
+    [row.proceeds_display, true],
+    [row.gain_display, true],
+  ]));
+}
+
+document.getElementById("allocation-dimension").addEventListener("change", () => {
+  fillAllocation(state.report.portfolio);
+});
+document.getElementById("contribution-dimension").addEventListener("change", () => {
+  fillContribution(state.report.portfolio);
+});
+
 document.getElementById("historical-download").addEventListener("click", () => {
   const report = state.report && state.report.historical_cost;
   if (!report || !report.csv || !report.rows.length || report.warnings.length) return;
@@ -253,6 +355,7 @@ function render(report) {
   fillCgt(report);
   fillEofy(report);
   fillHistorical(report);
+  fillPortfolio(report);
 }
 
 async function postReport(csvText) {
@@ -264,6 +367,7 @@ async function postReport(csvText) {
       fy: els.fy.value,
       prior_losses: els.priorLosses.value,
       discount: els.discount.value,
+      details_csv: state.detailsText || undefined,
     }),
   });
   const payload = await response.json();
@@ -301,26 +405,49 @@ async function calculateCurrent() {
     } else {
       showStatus("ok", "Calculated locally with the existing CGT engine.");
     }
+    return true;
   } catch (err) {
     render(null);
     showStatus("error", err.message, err.errors);
+    return false;
   }
 }
 
 els.file.addEventListener("change", async () => {
   const file = els.file.files && els.file.files[0];
   if (!file) return;
+  // Demo prices must never be applied to the user's own trades.
+  if (state.detailsAreDemo) state.detailsText = "";
+  state.detailsAreDemo = false;
   state.csvText = await file.text();
   state.sourceKind = "file";
   els.source.textContent = "Local file: " + file.name;
   await calculateCurrent();
 });
 
+els.detailsFile.addEventListener("change", async () => {
+  const file = els.detailsFile.files && els.detailsFile.files[0];
+  if (!file) return;
+  state.detailsText = await file.text();
+  state.detailsAreDemo = false;
+  // Allow the same file to be chosen again after it is corrected.
+  els.detailsFile.value = "";
+  if (!state.csvText) {
+    showStatus("warn", "Holding details ready. Now choose a trades CSV.");
+    return;
+  }
+  if (!(await calculateCurrent())) state.detailsText = "";
+});
+
 els.loadDemo.addEventListener("click", async () => {
   try {
     const response = await fetch("/api/demo.csv");
     if (!response.ok) throw new Error("Could not read the synthetic demo CSV");
+    const details = await fetch("/api/demo-details.csv");
+    if (!details.ok) throw new Error("Could not read the synthetic demo details");
     state.csvText = await response.text();
+    state.detailsText = await details.text();
+    state.detailsAreDemo = true;
     state.sourceKind = "demo";
     els.source.textContent = "SYNTHETIC DEMO DATA — not real trades";
     await calculateCurrent();
@@ -331,8 +458,11 @@ els.loadDemo.addEventListener("click", async () => {
 
 els.clearData.addEventListener("click", () => {
   state.csvText = "";
+  state.detailsText = "";
+  state.detailsAreDemo = false;
   state.sourceKind = "";
   els.file.value = "";
+  els.detailsFile.value = "";
   els.source.textContent = "No trades loaded.";
   clearStatus();
   render(null);
