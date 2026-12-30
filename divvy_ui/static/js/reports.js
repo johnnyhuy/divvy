@@ -8,6 +8,7 @@ const state = {
   report: null,
   sourceKind: "",
   sourceName: "",
+  portfolio: null,
 };
 
 const els = {
@@ -62,8 +63,14 @@ function labelCells() {
 export function reportContext() {
   const fy = state.report ? state.report.fy : Number(els.fy.value) || 2026;
   const names = { demo: "Synthetic demo", file: state.sourceName };
+  const unsaved = state.portfolio && state.csvText !== state.portfolio.trades;
+  const portfolio = state.portfolio
+    ? state.portfolio.owner + (unsaved ? ` (unsaved ${state.sourceKind === "demo" ? "synthetic demo" : "changes"})` : "")
+    : state.report
+      ? names[state.sourceKind] || "Imported trades"
+      : "No trades loaded";
   return [
-    ["Portfolio", state.report ? names[state.sourceKind] || "Imported trades" : "No trades loaded"],
+    ["Portfolio", portfolio],
     ["Period", `FY${fy}, 1 Jul ${fy - 1} to 30 Jun ${fy}`],
     ["Currency", "AUD"],
   ];
@@ -432,6 +439,39 @@ els.clearData.addEventListener("click", () => {
 els.recalc.addEventListener("click", () => {
   calculateCurrent();
 });
+
+/** The inputs a portfolio would store, and how many trades they hold. */
+export const currentInputs = () => ({
+  trades: state.csvText,
+  fy: els.fy.value,
+  prior_losses: els.priorLosses.value,
+  discount: els.discount.value,
+  tradeCount: state.report?.trade_count || 0,
+});
+
+export const openPortfolio = () => state.portfolio;
+
+/** Replace everything on screen with a saved portfolio's inputs. */
+export async function showPortfolio(portfolio) {
+  state.portfolio = portfolio;
+  state.csvText = portfolio.trades;
+  state.sourceKind = "portfolio";
+  state.sourceName = portfolio.owner;
+  els.file.value = "";
+  els.fy.value = portfolio.fy;
+  els.priorLosses.value = portfolio.prior_losses;
+  els.discount.value = portfolio.discount;
+  els.source.textContent = portfolio.trades ? `Saved in ${portfolio.owner}` : "No trades saved in this portfolio yet.";
+  clearStatus();
+  if (portfolio.trades) await calculateCurrent();
+  else render(null);
+}
+
+/** A save succeeded: what is on screen is now what is stored. */
+export function markSaved(portfolio) {
+  state.portfolio = portfolio;
+  listeners.forEach((listener) => listener(state.report));
+}
 
 export function loadDemo() {
   els.loadDemo.click();

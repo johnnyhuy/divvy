@@ -43,7 +43,16 @@ Losses offset short-term gains first, then long-term gains. The default CGT disc
 The UI has two parts. **Tasks** (Inbox, Today, Upcoming and projects) are a
 personal to-do list kept in this browser's storage for the address you use, so a
 different port or browser starts empty. **Portfolio** holds the holdings, CGT,
-historical cost and EOFY views. Imported trades stay in memory and are not saved.
+historical cost and EOFY views. Imported trades stay in memory and are not saved,
+unless you opt in to saved portfolios with a private database outside Git:
+
+```sh
+python -m divvy_ui --portfolio-db ~/.local/share/divvy/portfolios.sqlite3
+```
+
+The folder must already exist, and the file is not encrypted. Screens marked
+**Preview** (spreadsheet import, performance, review queue and cash) show
+synthetic data only and save nothing.
 
 - Quick add (`Q`) reads dates, times, `p1`–`p3`, `#project` and reminders such as
   `!30m` from the task name. `Cmd/Ctrl+K` searches, and `?` lists shortcuts.

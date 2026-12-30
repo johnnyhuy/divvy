@@ -1,0 +1,158 @@
+// Saved portfolios, available only when the server was started with a database.
+import { h } from "./dom.js";
+import { toast } from "./layers.js";
+import { review } from "./previews.js";
+import { currentInputs, markSaved, openPortfolio, showPortfolio } from "./reports.js";
+
+async function call(action, extra = {}) {
+  const response = await fetch("/api/portfolios", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...extra }),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "The portfolio request failed");
+  return payload;
+}
+
+export function createPortfolios({ onChange }) {
+  let available = false;
+  let list = [];
+  let problem = "";
+
+  /** Run one request and report failures on screen; never claim success for them. */
+  async function attempt(work) {
+    problem = "";
+    try {
+      await work();
+    } catch (error) {
+      problem = error.message;
+    }
+    onChange();
+  }
+
+  const unsaved = () => {
+    const current = openPortfolio();
+    return Boolean(current) && currentInputs().trades !== current.trades;
+  };
+
+  function choose(portfolio) {
+    if (!unsaved()) return open(portfolio.id);
+    review({
+      title: "Discard unsaved trades?",
+      note: `The trades on screen are not saved to ${openPortfolio().owner}.`,
+      lines: [["Open", portfolio.owner]],
+      confirm: "Discard and open",
+      apply: () => open(portfolio.id),
+    });
+  }
+
+  const open = (id, select = true) =>
+    attempt(async () => {
+      if (select) list = (await call("select", { id })).portfolios;
+      await showPortfolio(await call("load", { id }));
+    });
+
+  // Only the inputs come from the caller; the revision is always the latest one.
+  async function store({ trades, fy, prior_losses, discount }) {
+    const { id, owner, revision } = openPortfolio();
+    markSaved(await call("save", { id, owner, revision, trades, fy, prior_losses, discount }));
+  }
+
+  function save() {
+    const target = openPortfolio();
+    const next = currentInputs();
+    review({
+      title: `Save trades to ${target.owner}?`,
+      note: "This replaces the trades saved for this portfolio on this computer. Other portfolios are not changed.",
+      lines: [
+        ["Portfolio", target.owner],
+        ["Will save", `${next.tradeCount} trades`],
+        ["Financial year", `FY${next.fy}`],
+        ["Currency", "AUD"],
+      ],
+      confirm: "Save trades",
+      apply: () =>
+        attempt(async () => {
+          await store(next);
+          toast(`Saved to ${target.owner}`, {
+            undo: () =>
+              attempt(async () => {
+                await store(target);
+                await showPortfolio(openPortfolio());
+                toast("Save undone");
+              }),
+          });
+        }),
+    });
+  }
+
+  function create(event, input) {
+    event.preventDefault();
+    const owner = input.value.trim();
+    if (!owner) {
+      problem = "Owner name is required.";
+      onChange();
+      return;
+    }
+    attempt(async () => {
+      list = (await call("create", { owner })).portfolios;
+    });
+  }
+
+  function render(root) {
+    const current = openPortfolio();
+    const input = h("input", { id: "owner-name", maxlength: "80", autocomplete: "off" });
+    root.setAttribute("aria-busy", "false");
+    root.replaceChildren(
+      ...[
+        h("p", { class: "note" }, "Each portfolio is one tax entity with its own trades and settings. Gains never offset across portfolios."),
+        problem && h("p", { class: "status error", role: "alert" }, `Error: ${problem}`),
+        !list.length && h("p", { class: "preview-empty" }, "No portfolios yet. Create one, then save your loaded trades to it."),
+        h(
+          "ul",
+          { class: "queue" },
+          ...list.map((p) =>
+            h(
+              "li",
+              {},
+              h("div", { class: "queue-what" }, h("strong", {}, p.owner)),
+              current?.id === p.id
+                ? h("span", { class: "tag ok" }, "Open")
+                : h("button", { type: "button", class: "button small", "aria-label": `Open ${p.owner}`, onclick: () => choose(p) }, "Open"),
+            ),
+          ),
+        ),
+        current &&
+          h(
+            "button",
+            { type: "button", class: "button primary", disabled: !currentInputs().trades, onclick: save },
+            `Save to ${current.owner}`,
+          ),
+        h(
+          "form",
+          { class: "inline-form", novalidate: true, onsubmit: (event) => create(event, input) },
+          h("label", { class: "field" }, "Owner", input),
+          h("button", { type: "submit", class: "button" }, "Create portfolio"),
+        ),
+      ].filter(Boolean),
+    );
+  }
+
+  return {
+    available: () => available,
+    render,
+    async start() {
+      try {
+        const found = await call("list");
+        available = found.available;
+        list = found.portfolios;
+      } catch {
+        available = false;
+      }
+      const selected = list.find((p) => p.selected);
+      if (selected) await open(selected.id, false);
+      else onChange();
+    },
+  };
+}

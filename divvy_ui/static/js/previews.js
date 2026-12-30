@@ -26,7 +26,7 @@ const aud = (cents) => formatCents(cents);
 const sample = () => ({
   pending: [
     { id: "p1", kind: "Possible duplicate", code: "SYNA.ASX", date: "2026-03-02", cents: 102500n, source: "sample-broker.csv, row 4" },
-    { id: "p2", kind: "Missing exchange rate", code: "SYNUS.NASDAQ", date: "2026-03-09", cents: null, source: "sample-trades.xlsx, row 11" },
+    { id: "p2", kind: "Missing exchange rate", code: "SYNUS.NASDAQ", date: "2026-03-09", cents: 100000n, currency: "USD", fx: null, source: "sample-trades.xlsx, row 11" },
     { id: "p3", kind: "Unmatched cash", code: "Broker AUD", date: "2026-03-12", cents: -45000n, source: "sample-statement.csv, row 7" },
     { id: "p4", kind: "Income", code: "SYNB.ASX", date: "2026-03-31", cents: 8421n, source: "sample-income.csv, row 2" },
     { id: "p5", kind: "Cost base adjustment", code: "SYNC.ASX", date: "2026-06-30", cents: -1210n, source: "Entered by hand" },
@@ -65,6 +65,7 @@ const sum = (values) => values.reduce((total, value) => total + value, 0n);
 
 let data = sample();
 let view = null;
+let real = null; // the live portfolio screen, when the server has a database
 let changed = () => {};
 const states = {};
 
@@ -106,10 +107,11 @@ function figures(items) {
 }
 
 /** Show what is about to change and wait for the user to commit or back out. */
-function review({ title, lines, confirm, amount, apply }) {
+export function review({ title, lines, confirm, amount, apply, note = "Synthetic preview. Nothing is saved." }) {
   const dialog = $("#review-dialog");
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const input = amount && h("input", { id: "review-amount", inputmode: "decimal", autocomplete: "off", value: amount.value });
+  const read = amount?.parse || parseCents;
   dialog.replaceChildren(
     h(
       "form",
@@ -119,9 +121,9 @@ function review({ title, lines, confirm, amount, apply }) {
           event.preventDefault();
           let cents;
           if (input) {
-            cents = parseCents(input.value);
+            cents = read(input.value);
             if (cents === null) {
-              error.textContent = "Enter an amount such as 1234.50, with no commas.";
+              error.textContent = amount.hint || "Enter an amount such as 1234.50, with no commas.";
               error.hidden = false;
               input.focus();
               return;
@@ -133,9 +135,9 @@ function review({ title, lines, confirm, amount, apply }) {
         },
       },
       h("h2", { id: "review-heading" }, title),
-      h("p", { class: "note" }, "Synthetic preview. Nothing is saved."),
+      h("p", { class: "note" }, note),
       h("dl", { class: "review-lines" }, ...lines.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))),
-      input && h("label", { class: "field" }, "Amount (AUD)", input),
+      input && h("label", { class: "field" }, amount.label || "Amount (AUD)", input),
       error,
       h(
         "div",
@@ -196,12 +198,19 @@ function performance(long) {
 function reviewQueue(long) {
   if (!data.pending.length) return [empty("Nothing left to review in this sample.")];
   const items = data.pending.map((entry, i) => ({ ...entry, cents: long && i === 0 ? HUGE : entry.cents }));
-  const shown = (entry) => (entry.cents === null ? "AUD amount missing" : aud(entry.cents));
+  const shown = (entry) =>
+    entry.currency ? `${entry.currency} ${aud(entry.cents)}, ${entry.fx ? `rate ${entry.fx}` : "rate missing"}` : aud(entry.cents);
+  const needsRate = (entry) => entry.fx === null;
+  const positiveRate = (text) => (/^\d{1,6}(\.\d{1,8})?$/.test(text.trim()) && /[1-9]/.test(text) ? text.trim() : null);
+  const correction = (entry) =>
+    "fx" in entry
+      ? { value: entry.fx || "", label: "Exchange rate", parse: positiveRate, hint: "Enter a positive rate such as 0.65." }
+      : { value: aud(entry.cents).replace(/[$,]/g, "") };
   const lines = (entry) => [
     ["Type", entry.kind],
     ["Item", entry.code],
     ["Date", entry.date],
-    ["Amount (AUD)", shown(entry)],
+    [entry.currency ? "Amount" : "Amount (AUD)", shown(entry)],
     ["Source", entry.source],
   ];
   const drop = (entry) => (data.pending = data.pending.filter((p) => p.id !== entry.id));
@@ -230,20 +239,20 @@ function reviewQueue(long) {
                 }),
               {
                 "aria-label": `Confirm ${entry.kind}, ${entry.code}`,
-                disabled: entry.cents === null,
-                title: entry.cents === null ? "Add the AUD amount with Correct first" : false,
+                disabled: needsRate(entry),
+                title: needsRate(entry) ? "Add the exchange rate with Correct first" : false,
               },
             ),
             button(
               "Correct",
               () =>
                 review({
-                  title: "Correct the amount",
+                  title: "fx" in entry ? "Add the exchange rate" : "Correct the amount",
                   lines: lines(entry),
                   confirm: "Apply correction in preview",
-                  amount: { value: entry.cents === null ? "" : aud(entry.cents).replace(/[$,]/g, "") },
-                  apply: (cents) =>
-                    change("amount corrected, still pending", () => (data.pending.find((p) => p.id === entry.id).cents = cents)),
+                  amount: correction(entry),
+                  apply: (value) =>
+                    change("entry corrected, still pending", () => (data.pending.find((p) => p.id === entry.id)["fx" in entry ? "fx" : "cents"] = value)),
                 }),
               { "aria-label": `Correct ${entry.kind}, ${entry.code}` },
             ),
@@ -456,6 +465,9 @@ function content() {
 }
 
 function render() {
+  const live = view === "portfolios" && real?.available();
+  $("#preview-view .preview-notice").hidden = Boolean(live);
+  if (live) return real.render(body());
   $("#preview-state").value = state();
   body().setAttribute("aria-busy", String(state() === "loading"));
   body().replaceChildren(...content().filter(Boolean));
@@ -467,7 +479,10 @@ export function showPreview(name) {
   render();
 }
 
-export function wirePreviews({ onChange }) {
+export const redrawPreview = () => view && render();
+
+export function wirePreviews({ onChange, portfolios: live }) {
+  real = live;
   changed = onChange;
   wireDialog($("#review-dialog"));
   $("#preview-state").addEventListener("change", (event) => {

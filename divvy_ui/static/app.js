@@ -4,9 +4,10 @@ import { createEditor } from "./js/editor.js";
 import { setDrawer, wireDrawer } from "./js/layers.js";
 import { createPalette } from "./js/palette.js";
 import { toISO } from "./js/quickadd.js";
-import { PREVIEW_VIEWS, previewOwner, showPreview, wirePreviews } from "./js/previews.js";
+import { PREVIEW_VIEWS, previewOwner, redrawPreview, showPreview, wirePreviews } from "./js/previews.js";
 import { startReminders } from "./js/reminders.js";
 import { loadDemo, onReport, reportContext, setView } from "./js/reports.js";
+import { createPortfolios } from "./js/portfolios.js";
 import { createSettings, SETTINGS_KEY, wireSettings } from "./js/settings.js";
 import { createHelp, wireShortcuts } from "./js/shortcuts.js";
 import { createStore, KEY, selectView } from "./js/store.js";
@@ -121,9 +122,10 @@ function renderChrome() {
 
 function renderContext() {
   const preview = PREVIEW_VIEWS[route.view];
-  const items = preview
+  const live = route.view === "portfolios" && portfolios.available();
+  const items = preview && !live
     ? [["Portfolio", previewOwner()], ["Period", "FY2026, 1 Jul 2025 to 30 Jun 2026"], ["Currency", "AUD unless shown"]]
-    : REPORTS[route.view] && reportContext();
+    : (REPORTS[route.view] || live) && reportContext();
   $("#context").hidden = !items;
   $("#context").replaceChildren(...(items || []).map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))));
 }
@@ -172,8 +174,15 @@ onReport((report) => {
   $('[data-count="holdings"]').textContent = report?.holding_count || "";
   $('[data-count="cgt"]').textContent = report?.eofy.disposal_count || "";
   renderContext();
+  if (route.view === "portfolios") redrawPreview();
 });
-wirePreviews({ onChange: renderContext });
+const portfolios = createPortfolios({
+  onChange: () => {
+    renderContext();
+    redrawPreview();
+  },
+});
+wirePreviews({ onChange: renderContext, portfolios });
 
 store.subscribe(refresh);
 const remind = startReminders({ store, getSettings: settings.get, storage, openTask });
@@ -244,3 +253,4 @@ if (!store.persistent) {
 setRail(settings.get().railCollapsed);
 showRoute();
 document.body.classList.add("ready");
+portfolios.start();

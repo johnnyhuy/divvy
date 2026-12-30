@@ -273,3 +273,20 @@ def test_text_colours_meet_contrast(make_page):  # noqa: F811
 
 def test_demo_file_is_synthetic():
     assert "synthetic" in DEMO.name
+
+
+def test_missing_exchange_rate_needs_a_rate_before_confirming(screen):
+    page = screen("review")
+    entry = page.locator("#preview-body [data-entry]").filter(has_text="Missing exchange rate")
+    confirm = entry.get_by_role("button", name=re.compile("^Confirm"))
+    expect(entry).to_contain_text("USD")
+    expect(confirm).to_be_disabled()
+    entry.get_by_role("button", name=re.compile("^Correct")).click()
+    dialog = page.locator("#review-dialog")
+    dialog.get_by_label("Exchange rate").fill("0")
+    dialog.get_by_role("button", name="Apply correction in preview").click()
+    expect(dialog).to_contain_text("positive rate")
+    dialog.get_by_label("Exchange rate").fill("0.65")
+    dialog.get_by_role("button", name="Apply correction in preview").click()
+    expect(entry).to_contain_text("rate 0.65")
+    expect(confirm).to_be_enabled()

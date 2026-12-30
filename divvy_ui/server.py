@@ -18,12 +18,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from cgt import AmountError, TradeError
-from divvy_ui import ai
+from divvy_ui import ai, portfolio_routes
 from divvy_ui.csv_import import (
     MAX_CSV_BYTES,
     CsvImportError,
     load_trades_from_csv_text,
 )
+from divvy_ui.portfolios import PortfolioStore
 from divvy_ui.report import build_report
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,6 +46,7 @@ ALLOWED_STATIC = {
             "ai",
             "dom",
             "money",
+            "portfolios",
             "previews",
             "editor",
             "layers",
@@ -180,6 +182,18 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             raise UiRequestError(exc.status, exc.message) from exc
         self._send_json(200, result)
 
+    def _handle_portfolios(self):
+        self._require_same_origin()
+        try:
+            result = portfolio_routes.handle(self.server.portfolios, self._read_json())
+        except portfolio_routes.PortfolioError as exc:
+            raise UiRequestError(exc.status, exc.message) from exc
+        except CsvImportError:
+            raise
+        except ValueError as exc:
+            raise UiRequestError(400, str(exc)) from exc
+        self._send_json(200, result)
+
     def _read_json(self):
         length_raw = self.headers.get("Content-Length", "0")
         try:
@@ -265,6 +279,9 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             if parsed.path in ("/api/ai/status", "/api/ai/assist"):
                 self._handle_ai(parsed.path)
                 return
+            if parsed.path == "/api/portfolios":
+                self._handle_portfolios()
+                return
             if parsed.path != "/api/report":
                 raise UiRequestError(404, "Not found")
             data = self._read_json()
@@ -298,12 +315,14 @@ def make_server(
     *,
     allow_non_local=False,
     data_dir=None,
+    portfolio_db=None,
 ):
     if not allow_non_local and host not in LOCAL_HOSTS:
         raise ValueError("The UI server binds to localhost only")
     httpd = ThreadingHTTPServer((host, port), LocalUiHandler)
     httpd.bind_host = host
     httpd.data_dir = Path(data_dir) if data_dir else None
+    httpd.portfolios = PortfolioStore(Path(portfolio_db)) if portfolio_db else None
     return httpd
 
 
@@ -327,6 +346,11 @@ def parse_args(argv=None):
         default=default_data_dir,
         help="Optional persistent data directory checked by /api/health",
     )
+    parser.add_argument(
+        "--portfolio-db",
+        default=os.environ.get("DIVVY_PORTFOLIO_DB") or None,
+        help="Opt in to saved portfolios in this private database file (keep it outside Git)",
+    )
     args = parser.parse_args(argv)
     try:
         args.port = int(args.port)
@@ -348,6 +372,7 @@ def main(argv=None):
         args.port,
         allow_non_local=args.allow_non_local,
         data_dir=args.data_dir,
+        portfolio_db=args.portfolio_db,
     )
 
     def _handle_sigterm(_signum, _frame):
