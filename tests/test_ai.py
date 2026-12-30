@@ -9,9 +9,14 @@ import pytest
 
 from divvy_ui import ai, server
 
+INSTALLED = ("llama3.2:3b", "qwen3-4b", "m")
+
 
 class FakeTransport:
-    def __init__(self, reply=None, status=200, error=None):
+    """Answers the model list for chat calls; other GETs get `reply`."""
+
+    def __init__(self, reply=None, status=200, error=None, installed=None):
+        self.installed = installed
         self.calls = []
         self.reply, self.status, self.error = reply, status, error
 
@@ -19,7 +24,19 @@ class FakeTransport:
         self.calls.append((method, port, path, payload))
         if self.error:
             raise self.error
+        if method == "GET" and self._is_chat_reply():
+            entries = self.installed
+            if entries is None:
+                entries = [{"name": name, "id": name} for name in INSTALLED]
+            return 200, {"models": entries, "data": entries}
         return self.status, self.reply
+
+
+    def _is_chat_reply(self):
+        return not self.reply or "message" in self.reply or "choices" in self.reply
+
+    def posts(self):
+        return [call for call in self.calls if call[0] == "POST"]
 
 
 def ollama_reply(content):
@@ -87,7 +104,7 @@ def test_rewrite_sends_only_task_text_and_parses_reply():
         transport,
     )
     assert result == {"title": "Book the dentist", "notes": "Morning"}
-    sent = transport.calls[0][3]
+    sent = transport.posts()[0][3]
     assert sent["stream"] is False
     assert "dentist??" in json.dumps(sent)
     assert "must not be forwarded" not in json.dumps(sent)
@@ -106,7 +123,7 @@ def test_breakdown_parses_fenced_json_from_openai_shape():
         transport,
     )
     assert result == {"subtasks": ["Pack", "Label"]}
-    assert transport.calls[0][2] == "/v1/chat/completions"
+    assert transport.posts()[0][2] == "/v1/chat/completions"
 
 
 @pytest.mark.parametrize(
@@ -134,6 +151,37 @@ def test_cloud_model_is_refused_before_any_call():
             transport,
         )
     assert transport.calls == []
+
+
+@pytest.mark.parametrize(
+    "model,entry",
+    [
+        # A hosted model can be given an ordinary-looking name.
+        ("relay:latest", {"name": "relay:latest", "remote_host": "https://x.invalid"}),
+        ("alias:latest", {"name": "alias:latest", "remote_model": "big"}),
+        ("big:120B-Cloud", {"name": "big:120B-Cloud"}),
+        ("not-installed", {"name": "llama3.2:3b"}),
+    ],
+)
+def test_assist_sends_nothing_unless_the_model_is_installed_locally(model, entry):
+    transport = FakeTransport(ollama_reply("{}"), installed=[entry])
+    with pytest.raises(ai.AiError):
+        ai.assist(
+            {"action": "rewrite", "provider": "ollama", "model": model, "title": "T"},
+            transport,
+        )
+    assert transport.posts() == []
+
+
+def test_assist_fails_closed_when_the_model_list_cannot_be_read():
+    transport = FakeTransport({"unexpected": True})
+    with pytest.raises(ai.AiError) as error:
+        ai.assist(
+            {"action": "rewrite", "provider": "ollama", "model": "m", "title": "T"},
+            transport,
+        )
+    assert error.value.status == 503
+    assert transport.posts() == []
 
 
 @pytest.fixture

@@ -77,7 +77,7 @@ def _provider(name, port):
 
 
 def _is_cloud(model):
-    return re.search(r"[:-]cloud$", model) is not None
+    return re.search(r"[:-]cloud$", model, re.IGNORECASE) is not None
 
 
 def _models(name, payload):
@@ -178,6 +178,13 @@ def assist(request, transport=None):
     if not title:
         raise AiError(400, "Give the task a name first")
     notes = _text(request.get("notes"), MAX_NOTES, "notes")
+    # The browser names the model, so check it again before any task text leaves:
+    # it must be in the same local-only list that status() offers.
+    listed = status(name, port, transport)
+    if model not in listed["models"]:
+        if not listed["available"]:
+            raise AiError(503, listed["reason"])
+        raise AiError(400, "Choose a model that runs on this computer")
     messages = [
         {"role": "system", "content": PROMPTS[action]},
         {"role": "user", "content": json.dumps({"title": title, "notes": notes})},
