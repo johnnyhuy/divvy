@@ -32,3 +32,4 @@ build/
 *.stake-undo
 *.broker-undo
 *.broker-refs
+*.sharesight-undo
